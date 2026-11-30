@@ -2,11 +2,11 @@
  * @file legacy_sr_ref.h
  * @brief The floating-point stochastic rounding of OmniCast 2.0.0 (itself a
  * branch-free form of HiCMA-X 0.2), kept as the reference for the integer
- * implementation in omc_scalar.hpp. Include after omc_scalar.hpp.
+ * implementation in omnicast_scalar.hpp. Include after omnicast_scalar.hpp.
  */
-#ifndef OMC_LEGACY_SR_REF_H
-#define OMC_LEGACY_SR_REF_H
-namespace omc {
+#ifndef OMNICAST_LEGACY_SR_REF_H
+#define OMNICAST_LEGACY_SR_REF_H
+namespace omnicast {
 namespace ref {
 
 /** Uniform in [0, 1), a multiple of 2^-24, from the position (i, j), the
@@ -19,7 +19,7 @@ static inline float sr_u01(uint32_t i, uint32_t j, uint64_t seed, uint64_t bits)
     return (float)r * (1.0f / 16777216.0f);
 }
 
-/* sr_bits: the one of omc_scalar.hpp (unchanged) */
+/* sr_bits: the one of omnicast_scalar.hpp (unchanged) */
 
 static inline float nextup_f32(float x)   { return u2f(f2u(x) + 1u); }   /* x >= 0 finite */
 /** (u - a) / step for a power of two step: the product by 1/step is the
@@ -50,7 +50,7 @@ static inline float sr_f32(double value, float random) {
 
 /** FP16 code -> FP32: the hardware convert on GPUs */
 static inline float f16_bits_to_f32(uint32_t h) {
-#if defined(OMC_ON_DEVICE)
+#if defined(OMNICAST_ON_DEVICE)
     return __half2float(__ushort_as_half((unsigned short)h));
 #else
     return dec_f32<FmtF16>(h);
@@ -131,5 +131,5 @@ template <class S> struct SR<e4m3, S> : SRSmall<e4m3, S> {};
 template <class S> struct SR<e5m2, S> : SRSmall<e5m2, S> {};
 
 } /* namespace ref */
-} /* namespace omc */
+} /* namespace omnicast */
 #endif

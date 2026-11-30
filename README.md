@@ -14,7 +14,7 @@ one C API.
 | GPU | CUDA (sm_70 and later) and HIP (gfx9 and later) from one source; asynchronous on a stream |
 
 Every conversion gives the same bits on every backend (NaN payloads aside):
-the scalar definition in `src/core/omc_scalar.hpp` is checked exhaustively
+the scalar definition in `src/core/omnicast_scalar.hpp` is checked exhaustively
 against NVIDIA's reference conversions (all 2^32 FP32 inputs into FP16, BF16,
 E4M3 and E5M2, both saturation modes), and the SIMD and GPU kernels are checked
 against it for every type pair.
@@ -25,39 +25,46 @@ against it for every type pair.
 #include <omnicast/omnicast.h>
 
 /* host */
-omc_convert(OMC_FP64, x, OMC_FP16, h, n, NULL);                     /* 1-D */
-omc_convert_2d(OMC_FP32, A, lda, OMC_BF16, B, ldb, m, n, NULL);     /* matrix */
-omc_convert_inplace(OMC_FP64, OMC_FP32, buf, n, NULL);              /* in place */
-omc_convert(OMC_FP64, buf, OMC_FP32, buf, n, NULL);                  /* the same: dst == src */
+omnicast_convert(OMNICAST_FP64, x, OMNICAST_FP16, h, n, NULL);                  /* 1-D */
+omnicast_convert_2d(OMNICAST_FP32, A, lda, OMNICAST_BF16, B, ldb, m, n, NULL);  /* matrix */
+omnicast_convert_inplace(OMNICAST_FP64, OMNICAST_FP32, buf, n, NULL);           /* in place */
+omnicast_convert(OMNICAST_FP64, buf, OMNICAST_FP32, buf, n, NULL);              /* the same: dst == src */
 
 /* GPU: device pointers, asynchronous on the stream */
-omc_gpu_convert_2d(OMC_FP64, dA, lda, OMC_FP16, dB, ldb, m, n, NULL, stream);
-omc_gpu_convert_inplace(OMC_FP32, OMC_FP16, dC, n, NULL, stream);   /* one pass, no copy */
-omc_gpu_convert_inplace_2d(OMC_FP64, OMC_FP16, dT, ld, m, n, NULL, stream);  /* any ld >= m */
+omnicast_gpu_convert_2d(OMNICAST_FP64, dA, lda, OMNICAST_FP16, dB, ldb, m, n, NULL, stream);
+omnicast_gpu_convert_inplace(OMNICAST_FP32, OMNICAST_FP16, dC, n, NULL, stream);            /* one pass, no copy */
+omnicast_gpu_convert_inplace_2d(OMNICAST_FP64, OMNICAST_FP16, dT, ld, m, n, NULL, stream);  /* any ld >= m */
 
 /* options: a zero-initialized struct (or NULL) means the defaults */
-omc_options_t o = { .rounding = OMC_ROUND_STOCHASTIC, .seed = 42 };
-omc_gpu_convert_2d(OMC_FP64, dA, lda, OMC_FP32, dS, lds, m, n, &o, stream);
+omnicast_options_t o = { .rounding = OMNICAST_ROUND_STOCHASTIC, .seed = 42 };
+omnicast_gpu_convert_2d(OMNICAST_FP64, dA, lda, OMNICAST_FP32, dS, lds, m, n, &o, stream);
 
 /* FP8 operand of a cuBLASLt TN matmul: transposed, padded, scaled by a power of two */
-omc_options_t f8 = { .flags = OMC_FLAG_SATURATE | OMC_FLAG_TRANSPOSE,
-                     .dst_rows = 2048, .dst_cols = 2048,
-                     .scale_mode = OMC_SCALE_DYNAMIC_POW2, .scale_ptr = d_scale /* {amax, s, 1/s} */ };
-omc_gpu_convert_2d(OMC_FP32, dA, lda, OMC_FP8_E4M3, dA8, 2048, m, n, &f8, stream);
+omnicast_options_t f8 = { .flags = OMNICAST_FLAG_SATURATE | OMNICAST_FLAG_TRANSPOSE,
+                          .dst_rows = 2048, .dst_cols = 2048,
+                          .scale_mode = OMNICAST_SCALE_DYNAMIC_POW2, .scale_ptr = d_scale /* {amax, s, 1/s} */ };
+omnicast_gpu_convert_2d(OMNICAST_FP32, dA, lda, OMNICAST_FP8_E4M3, dA8, 2048, m, n, &f8, stream);
 ```
 
-All functions return an `omc_status_t`. The full reference is in
+All functions return an `omnicast_status_t`. The full reference is in
 [`include/omnicast/omnicast.h`](include/omnicast/omnicast.h).
+
+Names: OmniCast 2.0 and 2.1 called everything `omc_` / `OMC_`
+(`omc_convert`, `OMC_FP64`). Since 2.2.0 the names are `omnicast_` /
+`OMNICAST_`. The old names still compile, link and behave the same, with a
+deprecation warning (`include/omnicast/omnicast_compat.h`, kept in the library
+for code and binaries built against 2.1); define `OMNICAST_NO_COMPAT` to make
+sure a code base uses the new names only. They go away in 3.0.
 
 ### Semantics
 
 - float → narrower float: round to nearest even. FP64 sources are rounded
   once, directly to the target (no double rounding through FP32).
 - Overflow gives Inf (FP32, FP16, BF16, E5M2) or NaN (E4M3, which has no Inf);
-  `OMC_FLAG_SATURATE` gives the largest finite value instead (also for ±Inf).
+  `OMNICAST_FLAG_SATURATE` gives the largest finite value instead (also for ±Inf).
 - float → integer: truncation (C cast) by default, nearest even with
-  `OMC_ROUND_NEAREST_EVEN`; always saturating; NaN → 0.
-- Stochastic rounding (`OMC_ROUND_STOCHASTIC`, float targets narrower than the
+  `OMNICAST_ROUND_NEAREST_EVEN`; always saturating; NaN → 0.
+- Stochastic rounding (`OMNICAST_ROUND_STOCHASTIC`, float targets narrower than the
   source): element (i, j) rounds down with probability (up − x)/(up − down),
   with a uniform number hashed (SplitMix64) from (i, j), the seed and the bits of
   x. Results are reproducible and identical on the CPU, CUDA and HIP. FP64 → FP32
@@ -74,12 +81,12 @@ All functions return an `omc_status_t`. The full reference is in
   or another rounding mode set, as optimizing Intel compilers and BLAS-heavy
   codes often do (x86-64 MXCSR, AArch64 FPCR). The caller's settings are
   restored on return. GPU kernels are built without flush-to-zero.
-- Errors: a GPU call that returns `OMC_ERROR_DEVICE` or `OMC_ERROR_ALLOCATION`
-  names the failed CUDA or HIP call and its error in `omc_last_error_detail()`
+- Errors: a GPU call that returns `OMNICAST_ERROR_DEVICE` or `OMNICAST_ERROR_ALLOCATION`
+  names the failed CUDA or HIP call and its error in `omnicast_last_error_detail()`
   (per thread), for instance `cudaMalloc of 8796093022208 bytes (temporary):
   cudaErrorMemoryAllocation (out of memory)`. A runtime error that is already
   pending when a GPU call starts (an earlier call's error that nobody read)
-  is reported as such: the call returns `OMC_ERROR_DEVICE` without launching
+  is reported as such: the call returns `OMNICAST_ERROR_DEVICE` without launching
   anything, and the error stays pending for the code that caused it. Errors
   of OmniCast's own calls are read after they are reported. "Not ready"
   (`cudaErrorNotReady`, `hipErrorNotReady`) is not an error: HIP (ROCm 6)
@@ -102,17 +109,17 @@ Installed, `find_package(OmniCast)` gives `OmniCast::omnicast`, also to C
 projects: a static OmniCast enables C++ in the project that finds it, because
 the program links the C++ runtime (`tests/install_consumer` is such a C
 program; CI builds it against the installed package). As a subdirectory, link
-`omnicast`. `OMNICAST_CPU_ISA=avx2` (or `omc_cpu_set_isa`)
+`omnicast`. `OMNICAST_CPU_ISA=avx2` (or `omnicast_cpu_set_isa`)
 forces a CPU code path. `OMNICAST_STREAM_BYTES` sets the destination size
 above which host conversions use streaming stores (0: never).
 `OMNICAST_FUSED_DYNAMIC=1` makes transposed GPU conversions with
-`OMC_SCALE_DYNAMIC_POW2` run as one cooperative kernel. That is faster when
+`OMNICAST_SCALE_DYNAMIC_POW2` run as one cooperative kernel. That is faster when
 nothing else runs on the GPU, and slower beside kernels of other streams
 (`docs/omnicast-2.1-report.pdf`, chapter 6).
 
 ## Design
 
-- **One scalar definition** (`src/core/omc_scalar.hpp`, `__host__ __device__`):
+- **One scalar definition** (`src/core/omnicast_scalar.hpp`, `__host__ __device__`):
   small formats are encoded from FP32 by integer rounding of the bit pattern
   (normals) and one FP32 addition of a power of two (subnormals); FP64 goes
   through FP32 rounded to odd, which makes the second rounding exact. Written
@@ -135,8 +142,8 @@ nothing else runs on the GPU, and slower beside kernels of other streams
   stochastic rounding against the HiCMA-X implementation, scaling.
 
 `docs/omnicast-2.1-report.pdf` is the full report (design, correctness,
-profiling and performance, with figures and tables); `docs/DESIGN.md` has the
-design details.
+profiling and performance, with figures and tables; written for 2.1, so it
+uses the `omc_` names); `docs/DESIGN.md` has the design details.
 
 ## License
 

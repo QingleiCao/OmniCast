@@ -10,9 +10,9 @@
 #include <cstdlib>
 #include <cmath>
 #include <random>
-#include "../src/core/omc_scalar.hpp"
+#include "../src/core/omnicast_scalar.hpp"
 
-using namespace omc;
+using namespace omnicast;
 
 static inline bool isnan16(uint32_t h, int E, int M, bool fn) {
     uint32_t em = h & ((1u << (E + M)) - 1);
@@ -34,7 +34,7 @@ static long check_f32(const char *name, uint32_t (*ref)(float, bool), bool sat) 
         }
     }
     printf("%-28s sat=%d : %ld mismatches%s", name, (int)sat, bad, bad ? "" : "\n");
-    if (bad) printf(" (first 0x%08lx: omc 0x%x ref 0x%x)\n", first, enc_f32<F>(u2f((uint32_t)first), sat), ref(u2f((uint32_t)first), sat));
+    if (bad) printf(" (first 0x%08lx: omnicast 0x%x ref 0x%x)\n", first, enc_f32<F>(u2f((uint32_t)first), sat), ref(u2f((uint32_t)first), sat));
     return bad;
 }
 
@@ -86,7 +86,7 @@ static long check_f64(const char *name, bool sat) {
         uint32_t a = enc_f32<F>(f64_to_f32_ro(x), sat);
         uint32_t b = ref_from_f64<F>(x, sat);
         if (a != b && !(isnan16(a, F::kE, F::kM, F::infcode == F::magmask) && isnan16(b, F::kE, F::kM, F::infcode == F::magmask))) {
-            if (bad < 5) printf("  %s x=%.17g omc=0x%x ref=0x%x\n", name, x, a, b);
+            if (bad < 5) printf("  %s x=%.17g omnicast=0x%x ref=0x%x\n", name, x, a, b);
             bad++;
         }
     };
@@ -152,7 +152,7 @@ int main() {
             if (g() & 1) x = -x;
             uint32_t a = enc_f32<FmtF16>(f64_to_f32_ro(x), false);
             uint32_t r = __half_as_ushort(__double2half(x));
-            if (a != r) { if (b2 < 5) printf("  d2h x=%.17g omc=0x%x cuda=0x%x\n", x, a, r); b2++; }
+            if (a != r) { if (b2 < 5) printf("  d2h x=%.17g omnicast=0x%x cuda=0x%x\n", x, a, r); b2++; }
         }
         printf("%-28s       : %ld mismatches (20M random)\n", "fp64->fp16 vs __double2half", b2);
         bad += b2;

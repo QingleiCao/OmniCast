@@ -88,13 +88,13 @@ int main(int argc, char **argv) {
     if (nbs.empty()) nbs = {4096};
     gProp p;
     gGetDeviceProperties(&p, 0);
-    printf("# OmniCast %s, %s, device %s%s\n", omc_version_string(), omc_gpu_backend(), p.name,
+    printf("# OmniCast %s, %s, device %s%s\n", omnicast_version_string(), omnicast_gpu_backend(), p.name,
            sr ? ", stochastic rounding" : "");
     printf("%-6s %-6s %6s %9s %9s %9s %9s %7s %7s %7s\n", "src", "dst", "nb", "copy(us)", "out(us)", "in(us)",
            "inS(us)", "out%", "in%", "inS%");
-    omc_options_t o = {};
-    o.flags = OMC_FLAG_SATURATE;
-    if (sr) { o.rounding = OMC_ROUND_STOCHASTIC; o.seed = 7; }
+    omnicast_options_t o = {};
+    o.flags = OMNICAST_FLAG_SATURATE;
+    if (sr) { o.rounding = OMNICAST_ROUND_STOCHASTIC; o.seed = 7; }
     for (long nb : nbs) {
         const long lds = nb + 64;
         const size_t big = (size_t)lds * nb * 8 + 4096;
@@ -106,31 +106,31 @@ int main(int argc, char **argv) {
             gEvent_t w0, w1; gEventCreate(&w0); gEventCreate(&w1);
             gEventRecord(w0, 0);
             for (float ms = 0.0f; ms < 500.0f;) {
-                for (int w = 0; w < 20; w++) omc_gpu_convert_2d(OMC_FP64, A, nb, OMC_FP32, B, nb, nb, nb, nullptr, nullptr);
+                for (int w = 0; w < 20; w++) omnicast_gpu_convert_2d(OMNICAST_FP64, A, nb, OMNICAST_FP32, B, nb, nb, nb, nullptr, nullptr);
                 gEventRecord(w1, 0); gEventSynchronize(w1); gEventElapsedTime(&ms, w0, w1);
             }
         }
         std::vector<double> copy_t(9 * 9, 0.0);
-        for (int st = 0; st < OMC_NUM_DTYPES; st++)
-            for (int dt = 0; dt < OMC_NUM_DTYPES; dt++) {
-                const omc_dtype_t S = (omc_dtype_t)st, D = (omc_dtype_t)dt;
+        for (int st = 0; st < OMNICAST_NUM_DTYPES; st++)
+            for (int dt = 0; dt < OMNICAST_NUM_DTYPES; dt++) {
+                const omnicast_dtype_t S = (omnicast_dtype_t)st, D = (omnicast_dtype_t)dt;
                 if (sr) {
-                    omc_options_t t = o;
-                    if (omc_gpu_convert_2d(S, A, nb, D, B, nb, 1, 1, &t, nullptr) != OMC_SUCCESS) continue;
+                    omnicast_options_t t = o;
+                    if (omnicast_gpu_convert_2d(S, A, nb, D, B, nb, 1, 1, &t, nullptr) != OMNICAST_SUCCESS) continue;
                 }
-                const size_t si = omc_dtype_size(S), so = omc_dtype_size(D);
+                const size_t si = omnicast_dtype_size(S), so = omnicast_dtype_size(D);
                 const size_t bytes = (size_t)nb * nb * (si + so);
                 double &tc = copy_t[si * 9 + so];
                 if (tc == 0.0) tc = time_us([&] { gMemcpyAsync(B, A, bytes / 2, gD2D, 0); });
-                const double to = time_us([&] { omc_gpu_convert_2d(S, A, nb, D, B, nb, nb, nb, &o, nullptr); });
-                const double ti = time_us([&] { omc_gpu_convert_inplace_2d(S, D, A, nb, nb, nb, &o, nullptr); });
-                const double ts = time_us([&] { omc_gpu_convert_inplace_2d(S, D, A, lds, nb, nb, &o, nullptr); });
-                printf("%-6s %-6s %6ld %9.1f %9.1f %9.1f %9.1f %6.0f%% %6.0f%% %6.0f%%\n", omc_dtype_name(S), omc_dtype_name(D),
+                const double to = time_us([&] { omnicast_gpu_convert_2d(S, A, nb, D, B, nb, nb, nb, &o, nullptr); });
+                const double ti = time_us([&] { omnicast_gpu_convert_inplace_2d(S, D, A, nb, nb, nb, &o, nullptr); });
+                const double ts = time_us([&] { omnicast_gpu_convert_inplace_2d(S, D, A, lds, nb, nb, &o, nullptr); });
+                printf("%-6s %-6s %6ld %9.1f %9.1f %9.1f %9.1f %6.0f%% %6.0f%% %6.0f%%\n", omnicast_dtype_name(S), omnicast_dtype_name(D),
                        nb, tc, to, ti, ts, 100.0 * tc / to, 100.0 * tc / ti, 100.0 * tc / ts);
                 fflush(stdout);
             }
         gFree(A); gFree(B);
-        omc_gpu_release_workspaces();
+        omnicast_gpu_release_workspaces();
     }
     return 0;
 }

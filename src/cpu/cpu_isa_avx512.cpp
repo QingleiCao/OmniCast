@@ -2,17 +2,17 @@
  *  @brief AVX-512 (F, BW, VL, DQ) kernels: Skylake-SP and later, Zen 4 and
  *  later. Compiled with -mavx512f -mavx512bw -mavx512vl -mavx512dq -mf16c
  *  -mfma -mprefer-vector-width=512. */
-#define OMC_ISA_NS isa_avx512
+#define OMNICAST_ISA_NS isa_avx512
 #include "cpu_kernels.hpp"
 
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
 
-namespace omc {
+namespace omnicast {
 namespace cpu {
 namespace isa_avx512 {
 
-#define OMC_RNE (_MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC)
+#define OMNICAST_RNE (_MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC)
 
 static inline __m256i sat_f16(__m256i h) {
     const __mmask16 inf = _mm256_cmpeq_epi16_mask(_mm256_and_si256(h, _mm256_set1_epi16(0x7fff)),
@@ -80,10 +80,10 @@ static void s2h(const void *src, void *dst, size_t n, const KParams &) {
     const float *s = (const float *)src; uint16_t *d = (uint16_t *)dst;
     size_t k = 0;
     for (; k + 64 <= n; k += 64) {
-        __m256i h0 = _mm512_cvtps_ph(_mm512_loadu_ps(s + k),      OMC_RNE);
-        __m256i h1 = _mm512_cvtps_ph(_mm512_loadu_ps(s + k + 16), OMC_RNE);
-        __m256i h2 = _mm512_cvtps_ph(_mm512_loadu_ps(s + k + 32), OMC_RNE);
-        __m256i h3 = _mm512_cvtps_ph(_mm512_loadu_ps(s + k + 48), OMC_RNE);
+        __m256i h0 = _mm512_cvtps_ph(_mm512_loadu_ps(s + k),      OMNICAST_RNE);
+        __m256i h1 = _mm512_cvtps_ph(_mm512_loadu_ps(s + k + 16), OMNICAST_RNE);
+        __m256i h2 = _mm512_cvtps_ph(_mm512_loadu_ps(s + k + 32), OMNICAST_RNE);
+        __m256i h3 = _mm512_cvtps_ph(_mm512_loadu_ps(s + k + 48), OMNICAST_RNE);
         if (SAT) { h0 = sat_f16(h0); h1 = sat_f16(h1); h2 = sat_f16(h2); h3 = sat_f16(h3); }
         _mm256_storeu_si256((__m256i *)(d + k),      h0);
         _mm256_storeu_si256((__m256i *)(d + k + 16), h1);
@@ -93,7 +93,7 @@ static void s2h(const void *src, void *dst, size_t n, const KParams &) {
     for (; k < n; k += 16) {
         const size_t r = (n - k < 16) ? n - k : 16;
         const __mmask16 m = (__mmask16)((1u << r) - 1u);
-        __m256i h = _mm512_cvtps_ph(_mm512_maskz_loadu_ps(m, s + k), OMC_RNE);
+        __m256i h = _mm512_cvtps_ph(_mm512_maskz_loadu_ps(m, s + k), OMNICAST_RNE);
         if (SAT) h = sat_f16(h);
         _mm256_mask_storeu_epi16(d + k, m, h);
     }
@@ -124,8 +124,8 @@ static void d2h(const void *src, void *dst, size_t n, const KParams &) {
                                        ro_pd_ps(_mm512_loadu_pd(s + k + 8)), 1);
         __m512 f1 = _mm512_insertf32x8(_mm512_castps256_ps512(ro_pd_ps(_mm512_loadu_pd(s + k + 16))),
                                        ro_pd_ps(_mm512_loadu_pd(s + k + 24)), 1);
-        __m256i h0 = _mm512_cvtps_ph(f0, OMC_RNE);
-        __m256i h1 = _mm512_cvtps_ph(f1, OMC_RNE);
+        __m256i h0 = _mm512_cvtps_ph(f0, OMNICAST_RNE);
+        __m256i h1 = _mm512_cvtps_ph(f1, OMNICAST_RNE);
         if (SAT) { h0 = sat_f16(h0); h1 = sat_f16(h1); }
         _mm256_storeu_si256((__m256i *)(d + k),      h0);
         _mm256_storeu_si256((__m256i *)(d + k + 16), h1);
@@ -133,7 +133,7 @@ static void d2h(const void *src, void *dst, size_t n, const KParams &) {
     for (; k < n; k += 8) {
         const size_t r = (n - k < 8) ? n - k : 8;
         const __mmask8 m = (__mmask8)((1u << r) - 1u);
-        __m128i h = _mm256_cvtps_ph(ro_pd_ps(_mm512_maskz_loadu_pd(m, s + k)), OMC_RNE);
+        __m128i h = _mm256_cvtps_ph(ro_pd_ps(_mm512_maskz_loadu_pd(m, s + k)), OMNICAST_RNE);
         if (SAT) h = _mm256_castsi256_si128(sat_f16(_mm256_castsi128_si256(h)));
         _mm_mask_storeu_epi16(d + k, m, h);
     }
@@ -186,20 +186,20 @@ static void h2d_any(const void *a, void *b, size_t n, const KParams &p) { p.eo.s
 void fill_table_avx512(Table &t) {
     t.name = "avx512";
     isa_avx512::fill_generic(t);
-    t.cvt[OMC_FP64][OMC_FP32] = &isa_avx512::d2s_any;
-    t.cvt[OMC_FP32][OMC_FP64] = &isa_avx512::s2d_any;
-    t.cvt[OMC_FP32][OMC_FP16] = &isa_avx512::s2h_any;
-    t.cvt[OMC_FP16][OMC_FP32] = &isa_avx512::h2s_any;
-    t.cvt[OMC_FP64][OMC_FP16] = &isa_avx512::d2h_any;
-    t.cvt[OMC_FP16][OMC_FP64] = &isa_avx512::h2d_any;
-    t.cvt[OMC_FP64][OMC_BF16]     = &isa_avx512::d2small<bf16>;
-    t.cvt[OMC_FP64][OMC_FP8_E4M3] = &isa_avx512::d2small<e4m3>;
-    t.cvt[OMC_FP64][OMC_FP8_E5M2] = &isa_avx512::d2small<e5m2>;
+    t.cvt[OMNICAST_FP64][OMNICAST_FP32] = &isa_avx512::d2s_any;
+    t.cvt[OMNICAST_FP32][OMNICAST_FP64] = &isa_avx512::s2d_any;
+    t.cvt[OMNICAST_FP32][OMNICAST_FP16] = &isa_avx512::s2h_any;
+    t.cvt[OMNICAST_FP16][OMNICAST_FP32] = &isa_avx512::h2s_any;
+    t.cvt[OMNICAST_FP64][OMNICAST_FP16] = &isa_avx512::d2h_any;
+    t.cvt[OMNICAST_FP16][OMNICAST_FP64] = &isa_avx512::h2d_any;
+    t.cvt[OMNICAST_FP64][OMNICAST_BF16]     = &isa_avx512::d2small<bf16>;
+    t.cvt[OMNICAST_FP64][OMNICAST_FP8_E4M3] = &isa_avx512::d2small<e4m3>;
+    t.cvt[OMNICAST_FP64][OMNICAST_FP8_E5M2] = &isa_avx512::d2small<e5m2>;
 }
 
 } /* namespace cpu */
-} /* namespace omc */
+} /* namespace omnicast */
 
 #else
-namespace omc { namespace cpu { void fill_table_avx512(Table &t) { t.name = nullptr; } } }
+namespace omnicast { namespace cpu { void fill_table_avx512(Table &t) { t.name = nullptr; } } }
 #endif

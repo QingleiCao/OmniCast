@@ -16,6 +16,12 @@ set_target_properties(omnicast_test_modes PROPERTIES CXX_STANDARD 17)
 add_test(NAME omnicast_modes COMMAND omnicast_test_modes)
 set_tests_properties(omnicast_modes PROPERTIES LABELS "omnicast;${OMNICAST_TEST_LABELS}")
 
+# the deprecated omc_ / OMC_ names of 2.0 and 2.1 (omnicast_compat.h), from C
+add_executable(omnicast_test_compat test_compat.c)
+target_link_libraries(omnicast_test_compat PRIVATE omnicast)
+add_test(NAME omnicast_compat COMMAND omnicast_test_compat)
+set_tests_properties(omnicast_compat PROPERTIES LABELS "omnicast;${OMNICAST_TEST_LABELS}")
+
 if(OMNICAST_GPU STREQUAL "CUDA" OR OMNICAST_GPU STREQUAL "HIP")
     add_executable(omnicast_test_gpu test_gpu.cu)
     target_link_libraries(omnicast_test_gpu PRIVATE omnicast)

@@ -13,11 +13,11 @@ int main(void)
     const uint16_t want[4] = { 0x3C00, 0x3C00, 0x7BFF, 0x7C00 };
     uint16_t h[4];
     double back[4];
-    omc_options_t sat;
+    omnicast_options_t sat;
 
-    omc_status_t s = omc_convert(OMC_FP64, x, OMC_FP16, h, 4, NULL);
-    if( OMC_SUCCESS != s ) {
-        printf("omc_convert: %s\n", omc_status_string(s));
+    omnicast_status_t s = omnicast_convert(OMNICAST_FP64, x, OMNICAST_FP16, h, 4, NULL);
+    if( OMNICAST_SUCCESS != s ) {
+        printf("omnicast_convert: %s\n", omnicast_status_string(s));
         return 1;
     }
     if( 0 != memcmp(h, want, sizeof(want)) ) {
@@ -25,15 +25,15 @@ int main(void)
         return 1;
     }
     memset(&sat, 0, sizeof(sat));
-    sat.flags = OMC_FLAG_SATURATE;
-    s = omc_convert(OMC_FP64, x, OMC_FP16, h, 4, &sat);
-    if( OMC_SUCCESS != s || 0x7BFF != h[3] ) {
-        printf("saturated FP64 -> FP16: %s, %04x\n", omc_status_string(s), h[3]);
+    sat.flags = OMNICAST_FLAG_SATURATE;
+    s = omnicast_convert(OMNICAST_FP64, x, OMNICAST_FP16, h, 4, &sat);
+    if( OMNICAST_SUCCESS != s || 0x7BFF != h[3] ) {
+        printf("saturated FP64 -> FP16: %s, %04x\n", omnicast_status_string(s), h[3]);
         return 1;
     }
-    s = omc_convert(OMC_FP16, h, OMC_FP64, back, 4, NULL);
-    if( OMC_SUCCESS != s || 1.0 != back[0] || 65504.0 != back[3] ) {
-        printf("FP16 -> FP64: %s, %g %g\n", omc_status_string(s), back[0], back[3]);
+    s = omnicast_convert(OMNICAST_FP16, h, OMNICAST_FP64, back, 4, NULL);
+    if( OMNICAST_SUCCESS != s || 1.0 != back[0] || 65504.0 != back[3] ) {
+        printf("FP16 -> FP64: %s, %g %g\n", omnicast_status_string(s), back[0], back[3]);
         return 1;
     }
     printf("OmniCast consumer: ok\n");

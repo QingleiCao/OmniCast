@@ -22,7 +22,7 @@
 #include <algorithm>
 #include "omnicast/omnicast.h"
 
-#if defined(OMC_TEST_GPU)
+#if defined(OMNICAST_TEST_GPU)
 #if defined(__HIPCC__)
 #include <hip/hip_runtime.h>
 #define gMalloc hipMalloc
@@ -51,25 +51,25 @@ static int g_fail = 0;
 
 typedef std::vector<unsigned char> Bytes;
 
-static bool is_nan_bits(omc_dtype_t t, const unsigned char *p) {
+static bool is_nan_bits(omnicast_dtype_t t, const unsigned char *p) {
     switch (t) {
-    case OMC_FP64: { double v; memcpy(&v, p, 8); return v != v; }
-    case OMC_FP32: { float v; memcpy(&v, p, 4); return v != v; }
-    case OMC_FP16: { uint16_t h; memcpy(&h, p, 2); return (h & 0x7c00) == 0x7c00 && (h & 0x3ff); }
-    case OMC_BF16: { uint16_t h; memcpy(&h, p, 2); return (h & 0x7f80) == 0x7f80 && (h & 0x7f); }
-    case OMC_FP8_E4M3: return (p[0] & 0x7f) == 0x7f;
-    case OMC_FP8_E5M2: return (p[0] & 0x7c) == 0x7c && (p[0] & 3);
+    case OMNICAST_FP64: { double v; memcpy(&v, p, 8); return v != v; }
+    case OMNICAST_FP32: { float v; memcpy(&v, p, 4); return v != v; }
+    case OMNICAST_FP16: { uint16_t h; memcpy(&h, p, 2); return (h & 0x7c00) == 0x7c00 && (h & 0x3ff); }
+    case OMNICAST_BF16: { uint16_t h; memcpy(&h, p, 2); return (h & 0x7f80) == 0x7f80 && (h & 0x7f); }
+    case OMNICAST_FP8_E4M3: return (p[0] & 0x7f) == 0x7f;
+    case OMNICAST_FP8_E5M2: return (p[0] & 0x7c) == 0x7c && (p[0] & 3);
     default: return false;
     }
 }
 
 /* random values: special values, values around the integer and FP8/FP16
  * ranges, random bit patterns of the type */
-static void fill_src(omc_dtype_t t, unsigned char *p, size_t n, std::mt19937_64 &g) {
-    const size_t sz = omc_dtype_size(t);
+static void fill_src(omnicast_dtype_t t, unsigned char *p, size_t n, std::mt19937_64 &g) {
+    const size_t sz = omnicast_dtype_size(t);
     for (size_t k = 0; k < n; k++) {
         const uint64_t r = g();
-        if (t == OMC_FP64 || (t == OMC_FP32 && (r & 1))) {
+        if (t == OMNICAST_FP64 || (t == OMNICAST_FP32 && (r & 1))) {
             double x;
             switch ((r >> 8) % 5) {
             case 0: { static const double sp[] = {0.0, -0.0, INFINITY, -INFINITY, NAN, 65504.0, 65520.0, 448.0,
@@ -80,7 +80,7 @@ static void fill_src(omc_dtype_t t, unsigned char *p, size_t n, std::mt19937_64 
             default: x = ((double)(g() >> 11) / 9007199254740992.0 - 0.5) * 600.0; break;
             }
             if (r & 0x10000) x = -x;
-            if (t == OMC_FP64) memcpy(p + k * sz, &x, 8);
+            if (t == OMNICAST_FP64) memcpy(p + k * sz, &x, 8);
             else { const float f = (float)x; memcpy(p + k * sz, &f, 4); }
         } else {
             memcpy(p + k * sz, &r, sz);
@@ -92,7 +92,7 @@ static void fill_src(omc_dtype_t t, unsigned char *p, size_t n, std::mt19937_64 
 
 struct OptSet {
     const char *name;
-    omc_options_t o;
+    omnicast_options_t o;
     bool sr;
     bool dynamic;
     bool device_scale;
@@ -100,19 +100,19 @@ struct OptSet {
 
 static std::vector<OptSet> option_sets() {
     std::vector<OptSet> v;
-    auto add = [&](const char *name, omc_options_t o, bool sr, bool dyn, bool dev) { v.push_back({name, o, sr, dyn, dev}); };
-    omc_options_t o;
-    o = omc_options_t{};                                                  add("default", o, false, false, false);
-    o = omc_options_t{}; o.flags = OMC_FLAG_SATURATE;                     add("saturate", o, false, false, false);
-    o = omc_options_t{}; o.rounding = OMC_ROUND_NEAREST_EVEN;             add("nearest", o, false, false, false);
-    o = omc_options_t{}; o.scale_mode = OMC_SCALE_HOST; o.scale = 0.37f; add("scale_host", o, false, false, false);
-    o = omc_options_t{}; o.scale_mode = OMC_SCALE_DEVICE; o.flags = OMC_FLAG_SATURATE; add("scale_ptr+sat", o, false, false, true);
-    o = omc_options_t{}; o.scale_mode = OMC_SCALE_DYNAMIC_POW2; o.flags = OMC_FLAG_SATURATE; add("dynamic+sat", o, false, true, false);
-    o = omc_options_t{}; o.rounding = OMC_ROUND_STOCHASTIC; o.seed = 0x5eedu; add("stochastic", o, true, false, false);
-    o = omc_options_t{}; o.rounding = OMC_ROUND_STOCHASTIC; o.seed = 77; o.scale_mode = OMC_SCALE_HOST; o.scale = 3.0f;
+    auto add = [&](const char *name, omnicast_options_t o, bool sr, bool dyn, bool dev) { v.push_back({name, o, sr, dyn, dev}); };
+    omnicast_options_t o;
+    o = omnicast_options_t{};                                                  add("default", o, false, false, false);
+    o = omnicast_options_t{}; o.flags = OMNICAST_FLAG_SATURATE;                     add("saturate", o, false, false, false);
+    o = omnicast_options_t{}; o.rounding = OMNICAST_ROUND_NEAREST_EVEN;             add("nearest", o, false, false, false);
+    o = omnicast_options_t{}; o.scale_mode = OMNICAST_SCALE_HOST; o.scale = 0.37f; add("scale_host", o, false, false, false);
+    o = omnicast_options_t{}; o.scale_mode = OMNICAST_SCALE_DEVICE; o.flags = OMNICAST_FLAG_SATURATE; add("scale_ptr+sat", o, false, false, true);
+    o = omnicast_options_t{}; o.scale_mode = OMNICAST_SCALE_DYNAMIC_POW2; o.flags = OMNICAST_FLAG_SATURATE; add("dynamic+sat", o, false, true, false);
+    o = omnicast_options_t{}; o.rounding = OMNICAST_ROUND_STOCHASTIC; o.seed = 0x5eedu; add("stochastic", o, true, false, false);
+    o = omnicast_options_t{}; o.rounding = OMNICAST_ROUND_STOCHASTIC; o.seed = 77; o.scale_mode = OMNICAST_SCALE_HOST; o.scale = 3.0f;
                                                                           add("stochastic+scale", o, true, false, false);
-    o = omc_options_t{}; o.rounding = OMC_ROUND_STOCHASTIC; o.seed = 9; o.scale_mode = OMC_SCALE_DYNAMIC_POW2;
-    o.flags = OMC_FLAG_SATURATE;                                          add("stochastic+dynamic", o, true, true, false);
+    o = omnicast_options_t{}; o.rounding = OMNICAST_ROUND_STOCHASTIC; o.seed = 9; o.scale_mode = OMNICAST_SCALE_DYNAMIC_POW2;
+    o.flags = OMNICAST_FLAG_SATURATE;                                          add("stochastic+dynamic", o, true, true, false);
     return v;
 }
 
@@ -155,54 +155,54 @@ struct Backend {
 };
 
 struct Case {
-    omc_dtype_t st, dt;
+    omnicast_dtype_t st, dt;
     const OptSet *os;
     Layout L;
     Mode M;
 };
 
 /* host reference into dst (dr x dc, ldd), generic code path */
-static omc_status_t reference(const Case &c, const Shape &s, const Bytes &src, Bytes &dst, float *scale_out) {
-    omc_options_t o = c.os->o;
+static omnicast_status_t reference(const Case &c, const Shape &s, const Bytes &src, Bytes &dst, float *scale_out) {
+    omnicast_options_t o = c.os->o;
     float dev_scale = 2.5f;
     if (c.os->device_scale) o.scale_ptr = &dev_scale;
     if (c.os->dynamic) o.scale_ptr = scale_out;
-    if (s.tr) o.flags |= OMC_FLAG_TRANSPOSE;
+    if (s.tr) o.flags |= OMNICAST_FLAG_TRANSPOSE;
     if (s.pad) { o.dst_rows = s.dr; o.dst_cols = s.dc; }
-    omc_cpu_set_isa("generic");
-    if (c.L == L_1D) return omc_convert(c.st, src.data(), c.dt, dst.data(), (size_t)s.m, &o);
-    return omc_convert_2d(c.st, src.data(), s.lds, c.dt, dst.data(), s.ldd, s.m, s.n, &o);
+    omnicast_cpu_set_isa("generic");
+    if (c.L == L_1D) return omnicast_convert(c.st, src.data(), c.dt, dst.data(), (size_t)s.m, &o);
+    return omnicast_convert_2d(c.st, src.data(), s.lds, c.dt, dst.data(), s.ldd, s.m, s.n, &o);
 }
 
 /* the call under test; buf holds the source (lds) and, out of place, dst is
  * separate. Host or device memory as the backend requires. */
-static omc_status_t run_case(const Backend &b, const Case &c, const Shape &s, void *srcp, void *dstp, float *scale_dev) {
-    omc_options_t o = c.os->o;
+static omnicast_status_t run_case(const Backend &b, const Case &c, const Shape &s, void *srcp, void *dstp, float *scale_dev) {
+    omnicast_options_t o = c.os->o;
     if (c.os->device_scale || c.os->dynamic) o.scale_ptr = scale_dev;
-    if (s.tr) o.flags |= OMC_FLAG_TRANSPOSE;
+    if (s.tr) o.flags |= OMNICAST_FLAG_TRANSPOSE;
     if (s.pad) { o.dst_rows = s.dr; o.dst_cols = s.dc; }
     const bool one_d = (c.L == L_1D);
     if (!b.gpu) {
         switch (c.M) {
-        case M_OUT:   return one_d ? omc_convert(c.st, srcp, c.dt, dstp, (size_t)s.m, &o)
-                                   : omc_convert_2d(c.st, srcp, s.lds, c.dt, dstp, s.ldd, s.m, s.n, &o);
-        case M_IN:    return one_d ? omc_convert_inplace(c.st, c.dt, srcp, (size_t)s.m, &o)
-                                   : omc_convert_inplace_2d(c.st, c.dt, srcp, s.lds, s.m, s.n, &o);
-        default:      return one_d ? omc_convert(c.st, srcp, c.dt, srcp, (size_t)s.m, &o)
-                                   : omc_convert_2d(c.st, srcp, s.lds, c.dt, srcp, s.lds, s.m, s.n, &o);
+        case M_OUT:   return one_d ? omnicast_convert(c.st, srcp, c.dt, dstp, (size_t)s.m, &o)
+                                   : omnicast_convert_2d(c.st, srcp, s.lds, c.dt, dstp, s.ldd, s.m, s.n, &o);
+        case M_IN:    return one_d ? omnicast_convert_inplace(c.st, c.dt, srcp, (size_t)s.m, &o)
+                                   : omnicast_convert_inplace_2d(c.st, c.dt, srcp, s.lds, s.m, s.n, &o);
+        default:      return one_d ? omnicast_convert(c.st, srcp, c.dt, srcp, (size_t)s.m, &o)
+                                   : omnicast_convert_2d(c.st, srcp, s.lds, c.dt, srcp, s.lds, s.m, s.n, &o);
         }
     }
-#if defined(OMC_TEST_GPU)
+#if defined(OMNICAST_TEST_GPU)
     switch (c.M) {
-    case M_OUT:   return one_d ? omc_gpu_convert(c.st, srcp, c.dt, dstp, (size_t)s.m, &o, nullptr)
-                               : omc_gpu_convert_2d(c.st, srcp, s.lds, c.dt, dstp, s.ldd, s.m, s.n, &o, nullptr);
-    case M_IN:    return one_d ? omc_gpu_convert_inplace(c.st, c.dt, srcp, (size_t)s.m, &o, nullptr)
-                               : omc_gpu_convert_inplace_2d(c.st, c.dt, srcp, s.lds, s.m, s.n, &o, nullptr);
-    default:      return one_d ? omc_gpu_convert(c.st, srcp, c.dt, srcp, (size_t)s.m, &o, nullptr)
-                               : omc_gpu_convert_2d(c.st, srcp, s.lds, c.dt, srcp, s.lds, s.m, s.n, &o, nullptr);
+    case M_OUT:   return one_d ? omnicast_gpu_convert(c.st, srcp, c.dt, dstp, (size_t)s.m, &o, nullptr)
+                               : omnicast_gpu_convert_2d(c.st, srcp, s.lds, c.dt, dstp, s.ldd, s.m, s.n, &o, nullptr);
+    case M_IN:    return one_d ? omnicast_gpu_convert_inplace(c.st, c.dt, srcp, (size_t)s.m, &o, nullptr)
+                               : omnicast_gpu_convert_inplace_2d(c.st, c.dt, srcp, s.lds, s.m, s.n, &o, nullptr);
+    default:      return one_d ? omnicast_gpu_convert(c.st, srcp, c.dt, srcp, (size_t)s.m, &o, nullptr)
+                               : omnicast_gpu_convert_2d(c.st, srcp, s.lds, c.dt, srcp, s.lds, s.m, s.n, &o, nullptr);
     }
 #else
-    return OMC_ERROR_NOT_SUPPORTED;
+    return OMNICAST_ERROR_NOT_SUPPORTED;
 #endif
 }
 
@@ -214,7 +214,7 @@ static void one_case(const Backend &b, const char *isa, const Case &c, int64_t m
                      Tally &t, size_t off = 0) {
     const bool inplace = (c.M != M_OUT);
     const Shape s = shape_for(c.L, m, n, inplace);
-    const size_t ss = omc_dtype_size(c.st), sd = omc_dtype_size(c.dt);
+    const size_t ss = omnicast_dtype_size(c.st), sd = omnicast_dtype_size(c.dt);
     const int64_t src_elems = (s.n - 1) * s.lds + s.m;
     const int64_t dst_elems = (s.dc - 1) * s.ldd + s.dr;
     const size_t bytes = std::max((size_t)src_elems * ss, (size_t)dst_elems * sd) + 64;
@@ -227,22 +227,22 @@ static void one_case(const Backend &b, const char *isa, const Case &c, int64_t m
     /* reference, written with the ld of the call under test */
     Bytes ref(bytes, 0xA5);
     float ref_scale[3] = {0, 0, 0};
-    const omc_status_t rs = reference(c, s, src, ref, ref_scale);
+    const omnicast_status_t rs = reference(c, s, src, ref, ref_scale);
 
     float scale_host[3] = {2.5f, 0, 0};
     Bytes out(bytes, 0xA5);
-    omc_status_t st;
+    omnicast_status_t st;
     if (!b.gpu) {
         Bytes work(bytes + 256), dsto(bytes + 256);
         unsigned char *w0 = work.data() + ((256 - ((uintptr_t)work.data() & 255)) & 255) + off;
         unsigned char *d0 = dsto.data() + ((256 - ((uintptr_t)dsto.data() & 255)) & 255) + off;
         memcpy(w0, src.data(), bytes);
         memcpy(d0, out.data(), bytes);
-        if (isa) omc_cpu_set_isa(isa);              /* reference() selected the generic path */
+        if (isa) omnicast_cpu_set_isa(isa);              /* reference() selected the generic path */
         st = run_case(b, c, s, w0, d0, scale_host);
         memcpy(out.data(), inplace ? w0 : d0, bytes);
     } else {
-#if defined(OMC_TEST_GPU)
+#if defined(OMNICAST_TEST_GPU)
         unsigned char *d_src = nullptr, *d_dst = nullptr;
         float *d_scale = nullptr;
         gMalloc((void **)&d_src, bytes + off); gMalloc((void **)&d_dst, bytes + off);
@@ -257,18 +257,18 @@ static void one_case(const Backend &b, const char *isa, const Case &c, int64_t m
         gMemcpy(scale_host, d_scale, sizeof scale_host, gD2H);
         gFree(d_src); gFree(d_dst); gFree(d_scale);
 #else
-        st = OMC_ERROR_NOT_SUPPORTED;
+        st = OMNICAST_ERROR_NOT_SUPPORTED;
 #endif
     }
     t.calls++;
     if (st != rs) {
         t.mismatched++;
         CHECK(false, "%s %s: %s -> %s, %s, %s, offset %zu: status %s, reference %s", b.name, kModeName[c.M],
-              omc_dtype_name(c.st), omc_dtype_name(c.dt), c.os->name, kLayoutName[c.L], off, omc_status_string(st),
-              omc_status_string(rs));
+              omnicast_dtype_name(c.st), omnicast_dtype_name(c.dt), c.os->name, kLayoutName[c.L], off, omnicast_status_string(st),
+              omnicast_status_string(rs));
         return;
     }
-    if (rs != OMC_SUCCESS) { t.unsupported++; return; }
+    if (rs != OMNICAST_SUCCESS) { t.unsupported++; return; }
     t.converted++;
     /* compare the destination region (dr x dc, ld = ldd) */
     long bad = 0;
@@ -286,7 +286,7 @@ static void one_case(const Backend &b, const char *isa, const Case &c, int64_t m
     if (bad) {
         t.mismatched++;
         CHECK(false, "%s %s: %s -> %s, %s, %s (m=%lld n=%lld ld=%lld offset %zu): %ld differences, first at (%lld, %lld)",
-              b.name, kModeName[c.M], omc_dtype_name(c.st), omc_dtype_name(c.dt), c.os->name, kLayoutName[c.L],
+              b.name, kModeName[c.M], omnicast_dtype_name(c.st), omnicast_dtype_name(c.dt), c.os->name, kLayoutName[c.L],
               (long long)s.m, (long long)s.n, (long long)s.lds, off, bad, (long long)bi, (long long)bj);
     }
 }
@@ -295,15 +295,15 @@ static void run_backend(const Backend &b, const char *isa) {
     std::mt19937_64 g(12345);
     const std::vector<OptSet> sets = option_sets();
     Tally tm[M_COUNT];
-    for (int st = 0; st < OMC_NUM_DTYPES; st++)
-        for (int dt = 0; dt < OMC_NUM_DTYPES; dt++)
+    for (int st = 0; st < OMNICAST_NUM_DTYPES; st++)
+        for (int dt = 0; dt < OMNICAST_NUM_DTYPES; dt++)
             for (const OptSet &os : sets)
                 for (int L = 0; L < L_COUNT; L++)
                     for (int M = 0; M < M_COUNT; M++) {
-                        Case c{(omc_dtype_t)st, (omc_dtype_t)dt, &os, (Layout)L, (Mode)M};
+                        Case c{(omnicast_dtype_t)st, (omnicast_dtype_t)dt, &os, (Layout)L, (Mode)M};
                         /* small odd shapes everywhere; larger ones (several GPU chunks) without scaling */
                         one_case(b, isa, c, 37, 23, g, tm[M]);
-                        if ((L == L_CONTIG || L == L_STRIDED || L == L_1D) && os.o.scale_mode == OMC_SCALE_NONE) {
+                        if ((L == L_CONTIG || L == L_STRIDED || L == L_1D) && os.o.scale_mode == OMNICAST_SCALE_NONE) {
                             one_case(b, isa, c, 3001, 29, g, tm[M]);
                             one_case(b, isa, c, 1003, 7, g, tm[M], 8);      /* not 16-byte aligned */
                         }
@@ -315,16 +315,16 @@ static void run_backend(const Backend &b, const char *isa) {
 
 int main() {
     printf("OmniCast %s: every pair x %zu option sets x %d layouts, out of place / in place / dst == src\n",
-           omc_version_string(), option_sets().size(), (int)L_COUNT);
-#if defined(OMC_TEST_GPU)
-    Backend gb{omc_gpu_backend(), true};
+           omnicast_version_string(), option_sets().size(), (int)L_COUNT);
+#if defined(OMNICAST_TEST_GPU)
+    Backend gb{omnicast_gpu_backend(), true};
     run_backend(gb, nullptr);
-    omc_gpu_release_workspaces();
+    omnicast_gpu_release_workspaces();
 #else
     Backend hb{"host", false};
     const char *isas[] = {"generic", "avx2", "avx512"};
     for (const char *isa : isas) {
-        if (omc_cpu_set_isa(isa) != 0) continue;
+        if (omnicast_cpu_set_isa(isa) != 0) continue;
         run_backend(hb, isa);
     }
 #endif

@@ -70,31 +70,31 @@ typedef cudaDeviceProp gProp;
 static int g_fail = 0;
 #define CHECK(cond, ...) do { if (!(cond)) { g_fail++; if (g_fail < 40) { printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } } while (0)
 
-static bool is_nan_bits(omc_dtype_t t, const unsigned char *p) {
+static bool is_nan_bits(omnicast_dtype_t t, const unsigned char *p) {
     switch (t) {
-    case OMC_FP64: { double v; memcpy(&v, p, 8); return v != v; }
-    case OMC_FP32: { float v; memcpy(&v, p, 4); return v != v; }
-    case OMC_FP16: { uint16_t h; memcpy(&h, p, 2); return (h & 0x7c00) == 0x7c00 && (h & 0x3ff); }
-    case OMC_BF16: { uint16_t h; memcpy(&h, p, 2); return (h & 0x7f80) == 0x7f80 && (h & 0x7f); }
-    case OMC_FP8_E4M3: return (p[0] & 0x7f) == 0x7f;
-    case OMC_FP8_E5M2: return (p[0] & 0x7c) == 0x7c && (p[0] & 3);
+    case OMNICAST_FP64: { double v; memcpy(&v, p, 8); return v != v; }
+    case OMNICAST_FP32: { float v; memcpy(&v, p, 4); return v != v; }
+    case OMNICAST_FP16: { uint16_t h; memcpy(&h, p, 2); return (h & 0x7c00) == 0x7c00 && (h & 0x3ff); }
+    case OMNICAST_BF16: { uint16_t h; memcpy(&h, p, 2); return (h & 0x7f80) == 0x7f80 && (h & 0x7f); }
+    case OMNICAST_FP8_E4M3: return (p[0] & 0x7f) == 0x7f;
+    case OMNICAST_FP8_E5M2: return (p[0] & 0x7c) == 0x7c && (p[0] & 3);
     default: return false;
     }
 }
-static int count_diff(omc_dtype_t t, const unsigned char *a, const unsigned char *b, size_t n) {
-    const size_t s = omc_dtype_size(t);
+static int count_diff(omnicast_dtype_t t, const unsigned char *a, const unsigned char *b, size_t n) {
+    const size_t s = omnicast_dtype_size(t);
     int bad = 0;
     for (size_t k = 0; k < n; k++)
         if (memcmp(a + k * s, b + k * s, s) && !(is_nan_bits(t, a + k * s) && is_nan_bits(t, b + k * s))) bad++;
     return bad;
 }
 
-static std::vector<unsigned char> make_src(omc_dtype_t t, size_t n, std::mt19937_64 &g) {
-    const size_t sz = omc_dtype_size(t);
+static std::vector<unsigned char> make_src(omnicast_dtype_t t, size_t n, std::mt19937_64 &g) {
+    const size_t sz = omnicast_dtype_size(t);
     std::vector<unsigned char> v(n * sz + 16);
     for (size_t k = 0; k < n; k++) {
         uint64_t r = g();
-        if (t == OMC_FP64) {
+        if (t == OMNICAST_FP64) {
             double x;
             switch (r % 6) {
             case 0: x = ldexp((double)(g() >> 11) / 9007199254740992.0, (int)(g() % 300) - 150); break;
@@ -106,7 +106,7 @@ static std::vector<unsigned char> make_src(omc_dtype_t t, size_t n, std::mt19937
             }
             if (r & 0x100) x = -x;
             memcpy(v.data() + k * sz, &x, 8);
-        } else if (t == OMC_FP32 && (r % 3)) {
+        } else if (t == OMNICAST_FP32 && (r % 3)) {
             float x = ((float)(g() >> 40) / 16777216.0f - 0.5f) * 1000.0f;
             memcpy(v.data() + k * sz, &x, 4);
         } else {
@@ -125,67 +125,67 @@ struct DBuf {
 static void test_pairs() {
     std::mt19937_64 g(1);
     long checked = 0;
-    for (int si = 0; si < OMC_NUM_DTYPES; si++) for (int di = 0; di < OMC_NUM_DTYPES; di++)
+    for (int si = 0; si < OMNICAST_NUM_DTYPES; si++) for (int di = 0; di < OMNICAST_NUM_DTYPES; di++)
         for (int v = 0; v < 2; v++) {
-            const omc_dtype_t st = (omc_dtype_t)si, dt = (omc_dtype_t)di;
-            const size_t ss = omc_dtype_size(st), ds = omc_dtype_size(dt);
-            omc_options_t o = {};
-            if (v) { o.flags = OMC_FLAG_SATURATE; o.rounding = OMC_ROUND_NEAREST_EVEN; }
+            const omnicast_dtype_t st = (omnicast_dtype_t)si, dt = (omnicast_dtype_t)di;
+            const size_t ss = omnicast_dtype_size(st), ds = omnicast_dtype_size(dt);
+            omnicast_options_t o = {};
+            if (v) { o.flags = OMNICAST_FLAG_SATURATE; o.rounding = OMNICAST_ROUND_NEAREST_EVEN; }
             for (size_t n : {1, 15, 16, 17, 1000, 4096, 100003}) {
                 for (int off = 0; off < 2; off++) {   /* off = 1: misaligned pointers */
                     auto h = make_src(st, n, g);
                     std::vector<unsigned char> ref(n * ds), got(n * ds);
-                    omc_convert(st, h.data(), dt, ref.data(), n, &o);
+                    omnicast_convert(st, h.data(), dt, ref.data(), n, &o);
                     DBuf ds_(n * ss + 16), dd_(n * ds + 16);
                     char *s = (char *)ds_.p + off * ss, *d = (char *)dd_.p + off * ds;
                     gMemcpy(s, h.data(), n * ss, gH2D);
-                    omc_status_t r = omc_gpu_convert(st, s, dt, d, n, &o, nullptr);
-                    CHECK(r == OMC_SUCCESS, "%s->%s status %s", omc_dtype_name(st), omc_dtype_name(dt), omc_status_string(r));
+                    omnicast_status_t r = omnicast_gpu_convert(st, s, dt, d, n, &o, nullptr);
+                    CHECK(r == OMNICAST_SUCCESS, "%s->%s status %s", omnicast_dtype_name(st), omnicast_dtype_name(dt), omnicast_status_string(r));
                     gMemcpy(got.data(), d, n * ds, gD2H);
                     int bad = count_diff(dt, got.data(), ref.data(), n);
-                    CHECK(bad == 0, "%s->%s v%d n=%zu off=%d: %d differ", omc_dtype_name(st), omc_dtype_name(dt), v, n, off, bad);
+                    CHECK(bad == 0, "%s->%s v%d n=%zu off=%d: %d differ", omnicast_dtype_name(st), omnicast_dtype_name(dt), v, n, off, bad);
                     checked += n;
                 }
             }
         }
     printf("  all %d pairs x 2 option sets, aligned and misaligned: %ld elements, bit-identical to the host\n",
-           OMC_NUM_DTYPES * OMC_NUM_DTYPES, checked);
+           OMNICAST_NUM_DTYPES * OMNICAST_NUM_DTYPES, checked);
 }
 
 static void test_2d() {
     std::mt19937_64 g(2);
-    const omc_dtype_t pairs[][2] = {{OMC_FP64, OMC_FP32}, {OMC_FP64, OMC_FP8_E4M3}, {OMC_FP32, OMC_FP8_E4M3},
-                                    {OMC_FP16, OMC_FP8_E4M3}, {OMC_FP32, OMC_FP16}, {OMC_FP16, OMC_FP64},
-                                    {OMC_FP32, OMC_INT8}, {OMC_FP64, OMC_FP64}, {OMC_BF16, OMC_FP32}};
+    const omnicast_dtype_t pairs[][2] = {{OMNICAST_FP64, OMNICAST_FP32}, {OMNICAST_FP64, OMNICAST_FP8_E4M3}, {OMNICAST_FP32, OMNICAST_FP8_E4M3},
+                                    {OMNICAST_FP16, OMNICAST_FP8_E4M3}, {OMNICAST_FP32, OMNICAST_FP16}, {OMNICAST_FP16, OMNICAST_FP64},
+                                    {OMNICAST_FP32, OMNICAST_INT8}, {OMNICAST_FP64, OMNICAST_FP64}, {OMNICAST_BF16, OMNICAST_FP32}};
     int cases = 0;
     for (auto &pr : pairs)
         for (int tr = 0; tr < 2; tr++) for (int pad = 0; pad < 2; pad++) for (int sr = 0; sr < 2; sr++)
             for (int m : {1, 33, 256, 300}) for (int n : {1, 31, 64, 129}) {
-                const omc_dtype_t st = pr[0], dt = pr[1];
-                omc_options_t o = {};
-                o.flags = OMC_FLAG_SATURATE | (tr ? OMC_FLAG_TRANSPOSE : 0);
+                const omnicast_dtype_t st = pr[0], dt = pr[1];
+                omnicast_options_t o = {};
+                o.flags = OMNICAST_FLAG_SATURATE | (tr ? OMNICAST_FLAG_TRANSPOSE : 0);
                 if (sr) {
-                    if (!(omc_dtype_is_float(st) && omc_dtype_is_float(dt) && omc_dtype_size(dt) < omc_dtype_size(st))) continue;
-                    o.rounding = OMC_ROUND_STOCHASTIC; o.seed = 99;
+                    if (!(omnicast_dtype_is_float(st) && omnicast_dtype_is_float(dt) && omnicast_dtype_size(dt) < omnicast_dtype_size(st))) continue;
+                    o.rounding = OMNICAST_ROUND_STOCHASTIC; o.seed = 99;
                 }
                 const int lds = m + (int)(g() % 9);
                 const int rows = tr ? n : m, cols = tr ? m : n;
                 const int dr = rows + (pad ? 16 - rows % 16 : 0), dc = cols + (pad ? 5 : 0);
                 const int ldd = dr + (int)(g() % 3) * 8;
                 if (pad) { o.dst_rows = dr; o.dst_cols = dc; }
-                const size_t ss = omc_dtype_size(st), ds = omc_dtype_size(dt);
+                const size_t ss = omnicast_dtype_size(st), ds = omnicast_dtype_size(dt);
                 auto h = make_src(st, (size_t)lds * n, g);
                 std::vector<unsigned char> ref((size_t)ldd * dc * ds, 0x5a), got((size_t)ldd * dc * ds, 0x5a);
-                omc_status_t r = omc_convert_2d(st, h.data(), lds, dt, ref.data(), ldd, m, n, &o);
-                CHECK(r == OMC_SUCCESS, "host 2d %s", omc_status_string(r));
+                omnicast_status_t r = omnicast_convert_2d(st, h.data(), lds, dt, ref.data(), ldd, m, n, &o);
+                CHECK(r == OMNICAST_SUCCESS, "host 2d %s", omnicast_status_string(r));
                 DBuf s_((size_t)lds * n * ss), d_((size_t)ldd * dc * ds);
                 gMemcpy(s_.p, h.data(), (size_t)lds * n * ss, gH2D);
                 gMemcpy(d_.p, got.data(), got.size(), gH2D);
-                r = omc_gpu_convert_2d(st, s_.p, lds, dt, d_.p, ldd, m, n, &o, nullptr);
-                CHECK(r == OMC_SUCCESS, "gpu 2d %s", omc_status_string(r));
+                r = omnicast_gpu_convert_2d(st, s_.p, lds, dt, d_.p, ldd, m, n, &o, nullptr);
+                CHECK(r == OMNICAST_SUCCESS, "gpu 2d %s", omnicast_status_string(r));
                 gMemcpy(got.data(), d_.p, got.size(), gD2H);
                 int bad = count_diff(dt, got.data(), ref.data(), (size_t)ldd * dc);
-                CHECK(bad == 0, "2d %s->%s tr=%d pad=%d sr=%d m=%d n=%d: %d differ", omc_dtype_name(st), omc_dtype_name(dt),
+                CHECK(bad == 0, "2d %s->%s tr=%d pad=%d sr=%d m=%d n=%d: %d differ", omnicast_dtype_name(st), omnicast_dtype_name(dt),
                       tr, pad, sr, m, n, bad);
                 cases++;
             }
@@ -195,21 +195,21 @@ static void test_2d() {
 static void test_inplace() {
     std::mt19937_64 g(3);
     int cases = 0;
-    for (int si = 0; si < OMC_NUM_DTYPES; si++) for (int di = 0; di < OMC_NUM_DTYPES; di++) {
-        const omc_dtype_t st = (omc_dtype_t)si, dt = (omc_dtype_t)di;
-        const size_t ss = omc_dtype_size(st), ds = omc_dtype_size(dt), mx = ss > ds ? ss : ds;
+    for (int si = 0; si < OMNICAST_NUM_DTYPES; si++) for (int di = 0; di < OMNICAST_NUM_DTYPES; di++) {
+        const omnicast_dtype_t st = (omnicast_dtype_t)si, dt = (omnicast_dtype_t)di;
+        const size_t ss = omnicast_dtype_size(st), ds = omnicast_dtype_size(dt), mx = ss > ds ? ss : ds;
         for (size_t n : {1, 100, 511, 512, 513, 4097, 1000003}) {
-            if (n > 5000 && !((st == OMC_FP64 || st == OMC_FP32 || st == OMC_FP16) && (dt == OMC_FP64 || dt == OMC_FP32 || dt == OMC_FP16 || dt == OMC_FP8_E4M3))) continue;
+            if (n > 5000 && !((st == OMNICAST_FP64 || st == OMNICAST_FP32 || st == OMNICAST_FP16) && (dt == OMNICAST_FP64 || dt == OMNICAST_FP32 || dt == OMNICAST_FP16 || dt == OMNICAST_FP8_E4M3))) continue;
             auto h = make_src(st, n, g);
             std::vector<unsigned char> ref(n * ds), got(n * ds);
-            omc_convert(st, h.data(), dt, ref.data(), n, nullptr);
+            omnicast_convert(st, h.data(), dt, ref.data(), n, nullptr);
             DBuf b(n * mx + 16);
             gMemcpy(b.p, h.data(), n * ss, gH2D);
-            omc_status_t r = omc_gpu_convert_inplace(st, dt, b.p, n, nullptr, nullptr);
-            CHECK(r == OMC_SUCCESS, "inplace %s->%s %s", omc_dtype_name(st), omc_dtype_name(dt), omc_status_string(r));
+            omnicast_status_t r = omnicast_gpu_convert_inplace(st, dt, b.p, n, nullptr, nullptr);
+            CHECK(r == OMNICAST_SUCCESS, "inplace %s->%s %s", omnicast_dtype_name(st), omnicast_dtype_name(dt), omnicast_status_string(r));
             gMemcpy(got.data(), b.p, n * ds, gD2H);
             int bad = count_diff(dt, got.data(), ref.data(), n);
-            CHECK(bad == 0, "inplace %s->%s n=%zu: %d differ", omc_dtype_name(st), omc_dtype_name(dt), n, bad);
+            CHECK(bad == 0, "inplace %s->%s n=%zu: %d differ", omnicast_dtype_name(st), omnicast_dtype_name(dt), n, bad);
             cases++;
         }
     }
@@ -228,8 +228,8 @@ static void test_inplace() {
         }
         for (int rep = 0; rep < 10; rep++)
             for (int k = 0; k < NS; k++) {
-                omc_gpu_convert_inplace(OMC_FP64, OMC_FP32, bufs[k]->p, n, nullptr, st[k]);
-                omc_gpu_convert_inplace(OMC_FP32, OMC_FP64, bufs[k]->p, n, nullptr, st[k]);
+                omnicast_gpu_convert_inplace(OMNICAST_FP64, OMNICAST_FP32, bufs[k]->p, n, nullptr, st[k]);
+                omnicast_gpu_convert_inplace(OMNICAST_FP32, OMNICAST_FP64, bufs[k]->p, n, nullptr, st[k]);
             }
         gSync();
         int bad = 0;
@@ -252,12 +252,12 @@ static void test_inplace() {
         std::vector<double> A((size_t)m * n);
         for (auto &x : A) x = (double)(g() % 1000000) / 7777.0;
         std::vector<uint16_t> ref((size_t)m * n), got((size_t)m * n);
-        omc_options_t o = {}; o.rounding = OMC_ROUND_STOCHASTIC; o.seed = 5;
-        omc_convert_2d(OMC_FP64, A.data(), m, OMC_FP16, ref.data(), m, m, n, &o);
+        omnicast_options_t o = {}; o.rounding = OMNICAST_ROUND_STOCHASTIC; o.seed = 5;
+        omnicast_convert_2d(OMNICAST_FP64, A.data(), m, OMNICAST_FP16, ref.data(), m, m, n, &o);
         DBuf b((size_t)m * n * 8);
         gMemcpy(b.p, A.data(), (size_t)m * n * 8, gH2D);
-        omc_status_t r = omc_gpu_convert_inplace_2d(OMC_FP64, OMC_FP16, b.p, m, m, n, &o, nullptr);
-        CHECK(r == OMC_SUCCESS, "inplace SR %s", omc_status_string(r));
+        omnicast_status_t r = omnicast_gpu_convert_inplace_2d(OMNICAST_FP64, OMNICAST_FP16, b.p, m, m, n, &o, nullptr);
+        CHECK(r == OMNICAST_SUCCESS, "inplace SR %s", omnicast_status_string(r));
         gMemcpy(got.data(), b.p, (size_t)m * n * 2, gD2H);
         CHECK(!memcmp(got.data(), ref.data(), (size_t)m * n * 2), "inplace SR fp64->fp16 differs from host");
         cases++;
@@ -273,33 +273,33 @@ static void test_scale() {
     A[12345] = 7.5e-4;
     DBuf a((size_t)m * n * 8), q((size_t)m * n), sc(16), am(4);
     gMemcpy(a.p, A.data(), (size_t)m * n * 8, gH2D);
-    omc_options_t o = {};
-    o.flags = OMC_FLAG_SATURATE | OMC_FLAG_TRANSPOSE; o.scale_mode = OMC_SCALE_DYNAMIC_POW2; o.scale_ptr = (float *)sc.p;
+    omnicast_options_t o = {};
+    o.flags = OMNICAST_FLAG_SATURATE | OMNICAST_FLAG_TRANSPOSE; o.scale_mode = OMNICAST_SCALE_DYNAMIC_POW2; o.scale_ptr = (float *)sc.p;
     o.dst_rows = n + 4; o.dst_cols = m + 8;
-    omc_status_t r = omc_gpu_convert_2d(OMC_FP64, a.p, m, OMC_FP8_E4M3, q.p, n + 4, m, n, &o, nullptr);
-    CHECK(r == OMC_SUCCESS, "dynamic scale %s", omc_status_string(r));
+    omnicast_status_t r = omnicast_gpu_convert_2d(OMNICAST_FP64, a.p, m, OMNICAST_FP8_E4M3, q.p, n + 4, m, n, &o, nullptr);
+    CHECK(r == OMNICAST_SUCCESS, "dynamic scale %s", omnicast_status_string(r));
     float s3[3];
     gMemcpy(s3, sc.p, 12, gD2H);
     float hs[3] = {0, 0, 0};
-    omc_options_t ho = o; ho.scale_ptr = hs;
+    omnicast_options_t ho = o; ho.scale_ptr = hs;
     std::vector<uint8_t> ref((size_t)(n + 4) * (m + 8)), got(ref.size());
     DBuf q2(ref.size());
-    r = omc_gpu_convert_2d(OMC_FP64, a.p, m, OMC_FP8_E4M3, q2.p, n + 4, m, n, &o, nullptr);
-    omc_convert_2d(OMC_FP64, A.data(), m, OMC_FP8_E4M3, ref.data(), n + 4, m, n, &ho);
+    r = omnicast_gpu_convert_2d(OMNICAST_FP64, a.p, m, OMNICAST_FP8_E4M3, q2.p, n + 4, m, n, &o, nullptr);
+    omnicast_convert_2d(OMNICAST_FP64, A.data(), m, OMNICAST_FP8_E4M3, ref.data(), n + 4, m, n, &ho);
     gMemcpy(got.data(), q2.p, got.size(), gD2H);
     CHECK(s3[0] == hs[0] && s3[1] == hs[1] && s3[2] == hs[2], "scale triple gpu {%g %g %g} host {%g %g %g}", s3[0], s3[1], s3[2], hs[0], hs[1], hs[2]);
     CHECK(s3[1] == 524288.0f, "scale %g", s3[1]);
-    CHECK(count_diff(OMC_FP8_E4M3, got.data(), ref.data(), got.size()) == 0, "dynamic scaled fp8 differs from host");
-    r = omc_gpu_amax_2d(OMC_FP64, a.p, m, m, n, (float *)am.p, nullptr);
+    CHECK(count_diff(OMNICAST_FP8_E4M3, got.data(), ref.data(), got.size()) == 0, "dynamic scaled fp8 differs from host");
+    r = omnicast_gpu_amax_2d(OMNICAST_FP64, a.p, m, m, n, (float *)am.p, nullptr);
     float amax; gMemcpy(&amax, am.p, 4, gD2H);
-    CHECK(r == OMC_SUCCESS && amax == (float)7.5e-4, "amax %g", amax);
+    CHECK(r == OMNICAST_SUCCESS && amax == (float)7.5e-4, "amax %g", amax);
     /* device scale pointer */
-    omc_options_t dsc = {}; dsc.scale_mode = OMC_SCALE_DEVICE; dsc.scale_ptr = (float *)sc.p + 1;
+    omnicast_options_t dsc = {}; dsc.scale_mode = OMNICAST_SCALE_DEVICE; dsc.scale_ptr = (float *)sc.p + 1;
     std::vector<uint16_t> h16((size_t)m * n), r16((size_t)m * n);
     DBuf o16((size_t)m * n * 2);
-    omc_gpu_convert(OMC_FP64, a.p, OMC_FP16, o16.p, (size_t)m * n, &dsc, nullptr);
-    omc_options_t hsc = {}; hsc.scale_mode = OMC_SCALE_HOST; hsc.scale = s3[1];
-    omc_convert(OMC_FP64, A.data(), OMC_FP16, r16.data(), (size_t)m * n, &hsc);
+    omnicast_gpu_convert(OMNICAST_FP64, a.p, OMNICAST_FP16, o16.p, (size_t)m * n, &dsc, nullptr);
+    omnicast_options_t hsc = {}; hsc.scale_mode = OMNICAST_SCALE_HOST; hsc.scale = s3[1];
+    omnicast_convert(OMNICAST_FP64, A.data(), OMNICAST_FP16, r16.data(), (size_t)m * n, &hsc);
     gMemcpy(h16.data(), o16.p, (size_t)m * n * 2, gD2H);
     CHECK(!memcmp(h16.data(), r16.data(), (size_t)m * n * 2), "device-scaled fp16 differs from host");
     printf("  scaling (host, device, dynamic power of two) and amax: ok\n");
@@ -313,19 +313,19 @@ static void test_scale() {
  * and the same scale triple. */
 static void test_dynamic_transpose() {
     std::mt19937_64 g(11);
-    const omc_dtype_t srcs[] = {OMC_FP64, OMC_FP32, OMC_FP16, OMC_BF16};
+    const omnicast_dtype_t srcs[] = {OMNICAST_FP64, OMNICAST_FP32, OMNICAST_FP16, OMNICAST_BF16};
     const int sizes[][2] = {{1, 1}, {63, 65}, {64, 64}, {1000, 300}, {2048, 2048}, {4100, 300}, {300, 4100}};
     int cases = 0;
     for (int special = 0; special < 2; special++)
     for (const auto &sz : sizes)
-    for (omc_dtype_t st : srcs)
+    for (omnicast_dtype_t st : srcs)
     for (int sr = 0; sr < 2; sr++) {
         const int m = sz[0], n = sz[1];
-        omc_options_t o = {};
-        o.flags = OMC_FLAG_SATURATE | OMC_FLAG_TRANSPOSE; o.scale_mode = OMC_SCALE_DYNAMIC_POW2;
-        if (sr) { o.rounding = OMC_ROUND_STOCHASTIC; o.seed = 77 + m; }
+        omnicast_options_t o = {};
+        o.flags = OMNICAST_FLAG_SATURATE | OMNICAST_FLAG_TRANSPOSE; o.scale_mode = OMNICAST_SCALE_DYNAMIC_POW2;
+        if (sr) { o.rounding = OMNICAST_ROUND_STOCHASTIC; o.seed = 77 + m; }
         o.dst_rows = n + 3; o.dst_cols = m + 5;
-        const size_t es = omc_dtype_size(st);
+        const size_t es = omnicast_dtype_size(st);
         std::vector<double> A((size_t)m * n);
         const double mag = std::ldexp(1.0, (int)(g() % 40) - 20);
         for (auto &x : A) x = ((double)(g() >> 11) / 9007199254740992.0 - 0.5) * mag;
@@ -334,24 +334,24 @@ static void test_dynamic_transpose() {
             A[1] = NAN; A[A.size() - 2] = -INFINITY;
         }
         std::vector<unsigned char> S((size_t)m * n * es);
-        omc_convert(OMC_FP64, A.data(), st, S.data(), A.size(), nullptr);
+        omnicast_convert(OMNICAST_FP64, A.data(), st, S.data(), A.size(), nullptr);
         const size_t qn = (size_t)(n + 3) * (m + 5);
         DBuf a(S.size()), q(qn), sc(16);
         gMemcpy(a.p, S.data(), S.size(), gH2D);
         o.scale_ptr = (float *)sc.p;
-        omc_status_t r = omc_gpu_convert_2d(st, a.p, m, OMC_FP8_E4M3, q.p, n + 3, m, n, &o, nullptr);
-        if (r == OMC_ERROR_NOT_SUPPORTED && sr) continue;    /* no stochastic rounding for this pair */
-        CHECK(r == OMC_SUCCESS, "dynamic transpose %d x %d from %s: %s", m, n, omc_dtype_name(st), omc_status_string(r));
+        omnicast_status_t r = omnicast_gpu_convert_2d(st, a.p, m, OMNICAST_FP8_E4M3, q.p, n + 3, m, n, &o, nullptr);
+        if (r == OMNICAST_ERROR_NOT_SUPPORTED && sr) continue;    /* no stochastic rounding for this pair */
+        CHECK(r == OMNICAST_SUCCESS, "dynamic transpose %d x %d from %s: %s", m, n, omnicast_dtype_name(st), omnicast_status_string(r));
         float s3[3], hs[3] = {0, 0, 0};
         gMemcpy(s3, sc.p, 12, gD2H);
         std::vector<uint8_t> ref(qn), got(qn);
-        omc_options_t ho = o; ho.scale_ptr = hs;
-        omc_convert_2d(st, S.data(), m, OMC_FP8_E4M3, ref.data(), n + 3, m, n, &ho);
+        omnicast_options_t ho = o; ho.scale_ptr = hs;
+        omnicast_convert_2d(st, S.data(), m, OMNICAST_FP8_E4M3, ref.data(), n + 3, m, n, &ho);
         gMemcpy(got.data(), q.p, qn, gD2H);
-        CHECK(!memcmp(s3, hs, 12), "scale %d x %d %s%s: gpu {%g %g %g} host {%g %g %g}", m, n, omc_dtype_name(st),
+        CHECK(!memcmp(s3, hs, 12), "scale %d x %d %s%s: gpu {%g %g %g} host {%g %g %g}", m, n, omnicast_dtype_name(st),
               sr ? " SR" : "", s3[0], s3[1], s3[2], hs[0], hs[1], hs[2]);
-        CHECK(count_diff(OMC_FP8_E4M3, got.data(), ref.data(), qn) == 0, "dynamic transpose %d x %d from %s%s%s differs",
-              m, n, omc_dtype_name(st), sr ? " SR" : "", special ? " (NaN, inf)" : "");
+        CHECK(count_diff(OMNICAST_FP8_E4M3, got.data(), ref.data(), qn) == 0, "dynamic transpose %d x %d from %s%s%s differs",
+              m, n, omnicast_dtype_name(st), sr ? " SR" : "", special ? " (NaN, inf)" : "");
         cases++;
     }
     /* concurrent streams, a different scale for every call */
@@ -371,23 +371,23 @@ static void test_dynamic_transpose() {
         for (int call = 0; call < CALLS; call++)
             for (int k = 0; k < NS; k++) {
                 const int c = call * NS + k;
-                omc_options_t o = {};
-                o.flags = OMC_FLAG_SATURATE | OMC_FLAG_TRANSPOSE; o.scale_mode = OMC_SCALE_DYNAMIC_POW2;
+                omnicast_options_t o = {};
+                o.flags = OMNICAST_FLAG_SATURATE | OMNICAST_FLAG_TRANSPOSE; o.scale_mode = OMNICAST_SCALE_DYNAMIC_POW2;
                 o.scale_ptr = (float *)scl[c]->p;
-                omc_status_t r = omc_gpu_convert_2d(OMC_FP64, in[c]->p, m, OMC_FP8_E4M3, out[c]->p, n, m, n, &o, st[k]);
-                CHECK(r == OMC_SUCCESS, "concurrent dynamic transpose: %s", omc_status_string(r));
+                omnicast_status_t r = omnicast_gpu_convert_2d(OMNICAST_FP64, in[c]->p, m, OMNICAST_FP8_E4M3, out[c]->p, n, m, n, &o, st[k]);
+                CHECK(r == OMNICAST_SUCCESS, "concurrent dynamic transpose: %s", omnicast_status_string(r));
             }
         gSync();
         for (int c = 0; c < NS * CALLS; c++) {
-            omc_options_t o = {};
+            omnicast_options_t o = {};
             float hs[3] = {0, 0, 0}, s3[3];
-            o.flags = OMC_FLAG_SATURATE | OMC_FLAG_TRANSPOSE; o.scale_mode = OMC_SCALE_DYNAMIC_POW2; o.scale_ptr = hs;
+            o.flags = OMNICAST_FLAG_SATURATE | OMNICAST_FLAG_TRANSPOSE; o.scale_mode = OMNICAST_SCALE_DYNAMIC_POW2; o.scale_ptr = hs;
             std::vector<uint8_t> ref((size_t)m * n), got((size_t)m * n);
-            omc_convert_2d(OMC_FP64, A[c].data(), m, OMC_FP8_E4M3, ref.data(), n, m, n, &o);
+            omnicast_convert_2d(OMNICAST_FP64, A[c].data(), m, OMNICAST_FP8_E4M3, ref.data(), n, m, n, &o);
             gMemcpy(got.data(), out[c]->p, got.size(), gD2H);
             gMemcpy(s3, scl[c]->p, 12, gD2H);
             CHECK(!memcmp(s3, hs, 12), "concurrent call %d: scale gpu %g host %g", c, s3[1], hs[1]);
-            CHECK(count_diff(OMC_FP8_E4M3, got.data(), ref.data(), got.size()) == 0, "concurrent call %d differs", c);
+            CHECK(count_diff(OMNICAST_FP8_E4M3, got.data(), ref.data(), got.size()) == 0, "concurrent call %d differs", c);
             delete in[c]; delete out[c]; delete scl[c];
         }
         for (int k = 0; k < NS; k++) gStreamDestroy(st[k]);
@@ -407,14 +407,14 @@ __global__ void k_spin(long long cycles) {
 }
 
 /** One of the five GPU entry points on n FP32 values of a (into b, or b in place) */
-static omc_status_t call_entry(int entry, void *a, void *b, void *am, size_t n) {
-    const omc_dtype_t F32 = OMC_FP32, F16 = OMC_FP16;
+static omnicast_status_t call_entry(int entry, void *a, void *b, void *am, size_t n) {
+    const omnicast_dtype_t F32 = OMNICAST_FP32, F16 = OMNICAST_FP16;
     switch (entry) {
-    case 0: return omc_gpu_convert(F32, a, F16, b, n, nullptr, nullptr);
-    case 1: return omc_gpu_convert_2d(F32, a, 64, F16, b, 64, 64, (int64_t)n / 64, nullptr, nullptr);
-    case 2: return omc_gpu_convert_inplace(F32, F16, b, n, nullptr, nullptr);
-    case 3: return omc_gpu_convert_inplace_2d(F32, F16, b, 64, 64, (int64_t)n / 64, nullptr, nullptr);
-    default: return omc_gpu_amax_2d(F32, a, 64, 64, (int64_t)n / 64, (float *)am, nullptr);
+    case 0: return omnicast_gpu_convert(F32, a, F16, b, n, nullptr, nullptr);
+    case 1: return omnicast_gpu_convert_2d(F32, a, 64, F16, b, 64, 64, (int64_t)n / 64, nullptr, nullptr);
+    case 2: return omnicast_gpu_convert_inplace(F32, F16, b, n, nullptr, nullptr);
+    case 3: return omnicast_gpu_convert_inplace_2d(F32, F16, b, 64, 64, (int64_t)n / 64, nullptr, nullptr);
+    default: return omnicast_gpu_amax_2d(F32, a, 64, 64, (int64_t)n / 64, (float *)am, nullptr);
     }
 }
 
@@ -425,15 +425,15 @@ static void test_errors() {
     gMemcpy(a.p, h.data(), n * 4, gH2D);
     gMemset(b.p, 0, n * 8);
     gSync();
-    const omc_dtype_t F32 = OMC_FP32, F16 = OMC_FP16;
+    const omnicast_dtype_t F32 = OMNICAST_FP32, F16 = OMNICAST_FP16;
     for (int entry = 0; entry < 5; entry++) {
         void *huge = nullptr;
         const gError_t e0 = gMalloc(&huge, (size_t)1 << 60);    /* fails, leaves its error pending */
         CHECK(e0 != gSuccess, "entry %d: allocating 2^60 bytes succeeded", entry);
         if (e0 == gSuccess) { gFree(huge); continue; }
-        const omc_status_t r = call_entry(entry, a.p, b.p, am.p, n);
-        const char *d = omc_last_error_detail();
-        CHECK(r == OMC_ERROR_DEVICE, "entry %d with a pending error: %s", entry, omc_status_string(r));
+        const omnicast_status_t r = call_entry(entry, a.p, b.p, am.p, n);
+        const char *d = omnicast_last_error_detail();
+        CHECK(r == OMNICAST_ERROR_DEVICE, "entry %d with a pending error: %s", entry, omnicast_status_string(r));
         CHECK(strstr(d, gGetErrorName(e0)) && strstr(d, "pending before the call"), "entry %d: detail \"%s\"", entry, d);
         const gError_t still = gPeekAtLastError();
         CHECK(still == e0, "entry %d: pending error not left in place (%s)", entry, gGetErrorName(still));
@@ -446,8 +446,8 @@ static void test_errors() {
     for (uint16_t v : b16) zero = zero && v == 0;
     CHECK(zero, "a call with a pending error converted");
     /* after clearing, the same call works */
-    omc_status_t r = omc_gpu_convert(F32, a.p, F16, b.p, n, nullptr, nullptr);
-    CHECK(r == OMC_SUCCESS, "after clearing: %s (%s)", omc_status_string(r), omc_last_error_detail());
+    omnicast_status_t r = omnicast_gpu_convert(F32, a.p, F16, b.p, n, nullptr, nullptr);
+    CHECK(r == OMNICAST_SUCCESS, "after clearing: %s (%s)", omnicast_status_string(r), omnicast_last_error_detail());
     gMemcpy(b16.data(), b.p, n * 2, gD2H);
     CHECK(b16[0] == 0x3e00 && b16[n - 1] == 0x3e00, "after clearing: 1.5 -> 0x%04x", b16[0]);
     /* "not ready" from a query of unfinished work, as a runtime system polls,
@@ -467,8 +467,8 @@ static void test_errors() {
             const gError_t q = gEventQuery(ev);
             CHECK(q == gErrorNotReady, "entry %d: query of a busy stream: %s", entry, gGetErrorName(q));
             r = call_entry(entry, a.p, b.p, am.p, n);
-            CHECK(r == OMC_SUCCESS, "entry %d after a \"not ready\" query: %s (%s)", entry, omc_status_string(r),
-                  omc_last_error_detail());
+            CHECK(r == OMNICAST_SUCCESS, "entry %d after a \"not ready\" query: %s (%s)", entry, omnicast_status_string(r),
+                  omnicast_last_error_detail());
             gSync();
             if (entry == 0) {
                 gMemcpy(b16.data(), b.p, n * 2, gD2H);
@@ -480,18 +480,18 @@ static void test_errors() {
         gStreamDestroy(s);
     }
     /* a temporary too large for the GPU (transposed in place, 2^42 elements):
-     * OMC_ERROR_ALLOCATION, the call and its error named, nothing left pending */
-    omc_options_t t = {};
-    t.flags = OMC_FLAG_TRANSPOSE;
+     * OMNICAST_ERROR_ALLOCATION, the call and its error named, nothing left pending */
+    omnicast_options_t t = {};
+    t.flags = OMNICAST_FLAG_TRANSPOSE;
     const int64_t big = (int64_t)1 << 21;
-    r = omc_gpu_convert_inplace_2d(F32, F16, b.p, big, big, big, &t, nullptr);
-    const char *d = omc_last_error_detail();
-    CHECK(r == OMC_ERROR_ALLOCATION, "huge temporary: %s", omc_status_string(r));
+    r = omnicast_gpu_convert_inplace_2d(F32, F16, b.p, big, big, big, &t, nullptr);
+    const char *d = omnicast_last_error_detail();
+    CHECK(r == OMNICAST_ERROR_ALLOCATION, "huge temporary: %s", omnicast_status_string(r));
     CHECK(strstr(d, "Malloc of 8796093022208 bytes (temporary): ") != nullptr, "huge temporary: detail \"%s\"", d);
     const gError_t left = gPeekAtLastError();
     CHECK(left == gSuccess, "huge temporary: error left pending (%s)", gGetErrorName(left));
-    r = omc_gpu_convert(F32, a.p, F16, b.p, n, nullptr, nullptr);
-    CHECK(r == OMC_SUCCESS, "after the failed allocation: %s (%s)", omc_status_string(r), omc_last_error_detail());
+    r = omnicast_gpu_convert(F32, a.p, F16, b.p, n, nullptr, nullptr);
+    CHECK(r == OMNICAST_SUCCESS, "after the failed allocation: %s (%s)", omnicast_status_string(r), omnicast_last_error_detail());
     printf("  errors (pending before the call, \"not ready\" before the call, failed allocation): ok; detail \"%s\"\n", d);
 }
 
@@ -501,14 +501,14 @@ int main() {
     setenv("OMNICAST_FUSED_DYNAMIC", "1", 1);
     gProp p;
     gGetDeviceProperties(&p, 0);
-    printf("OmniCast %s, GPU backend %s, device %s\n", omc_version_string(), omc_gpu_backend(), p.name);
+    printf("OmniCast %s, GPU backend %s, device %s\n", omnicast_version_string(), omnicast_gpu_backend(), p.name);
     test_pairs();
     test_2d();
     test_inplace();
     test_scale();
     test_dynamic_transpose();
     test_errors();
-    omc_gpu_release_workspaces();
+    omnicast_gpu_release_workspaces();
     printf(g_fail ? "FAILED (%d)\n" : "PASSED\n", g_fail);
     return g_fail ? 1 : 0;
 }
