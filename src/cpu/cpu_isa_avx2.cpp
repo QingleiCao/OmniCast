@@ -1,13 +1,13 @@
 /** @file cpu_isa_avx2.cpp
  *  @brief AVX2 + F16C + FMA kernels (Haswell and later, Zen and later).
  *  Compiled with -mavx2 -mf16c -mfma. */
-#define OMC_ISA_NS isa_avx2
+#define OMNICAST_ISA_NS isa_avx2
 #include "cpu_kernels.hpp"
 
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
 
-namespace omc {
+namespace omnicast {
 namespace cpu {
 namespace isa_avx2 {
 
@@ -359,30 +359,30 @@ static void h2d_any(const void *a, void *b, size_t n, const KParams &p) { p.eo.s
 void fill_table_avx2(Table &t) {
     t.name = "avx2";
     isa_avx2::fill_generic(t);
-    t.cvt[OMC_FP64][OMC_FP32] = &isa_avx2::d2s_any;
-    t.cvt[OMC_FP32][OMC_FP64] = &isa_avx2::s2d_any;
-    t.cvt[OMC_FP32][OMC_FP16] = &isa_avx2::s2h_any;
-    t.cvt[OMC_FP16][OMC_FP32] = &isa_avx2::h2s_any;
-    t.cvt[OMC_FP64][OMC_FP16] = &isa_avx2::d2h_any;
-    t.cvt[OMC_FP16][OMC_FP64] = &isa_avx2::h2d_any;
-    t.cvt[OMC_FP64][OMC_BF16]     = &isa_avx2::d2small<bf16>;
-    t.cvt[OMC_FP64][OMC_FP8_E4M3] = &isa_avx2::d2fp8_any<e4m3>;
-    t.cvt[OMC_FP64][OMC_FP8_E5M2] = &isa_avx2::d2fp8_any<e5m2>;
-    t.cvt[OMC_FP32][OMC_FP8_E4M3] = &isa_avx2::s2fp8_any<e4m3>;
-    t.cvt[OMC_FP32][OMC_FP8_E5M2] = &isa_avx2::s2fp8_any<e5m2>;
-    t.cvt[OMC_FP16][OMC_FP8_E4M3] = &isa_avx2::h2fp8_any<e4m3>;
-    t.cvt[OMC_FP16][OMC_FP8_E5M2] = &isa_avx2::h2fp8_any<e5m2>;
-    t.cvt[OMC_FP32][OMC_INT8]  = &isa_avx2::s2int<int8_t>;
-    t.cvt[OMC_FP32][OMC_INT16] = &isa_avx2::s2int<int16_t>;
-    t.cvt[OMC_FP32][OMC_INT32] = &isa_avx2::s2int<int32_t>;
-    t.cvt[OMC_FP64][OMC_INT8]  = &isa_avx2::d2int<int8_t>;
-    t.cvt[OMC_FP64][OMC_INT16] = &isa_avx2::d2int<int16_t>;
-    t.cvt[OMC_FP64][OMC_INT32] = &isa_avx2::d2int<int32_t>;
+    t.cvt[OMNICAST_FP64][OMNICAST_FP32] = &isa_avx2::d2s_any;
+    t.cvt[OMNICAST_FP32][OMNICAST_FP64] = &isa_avx2::s2d_any;
+    t.cvt[OMNICAST_FP32][OMNICAST_FP16] = &isa_avx2::s2h_any;
+    t.cvt[OMNICAST_FP16][OMNICAST_FP32] = &isa_avx2::h2s_any;
+    t.cvt[OMNICAST_FP64][OMNICAST_FP16] = &isa_avx2::d2h_any;
+    t.cvt[OMNICAST_FP16][OMNICAST_FP64] = &isa_avx2::h2d_any;
+    t.cvt[OMNICAST_FP64][OMNICAST_BF16]     = &isa_avx2::d2small<bf16>;
+    t.cvt[OMNICAST_FP64][OMNICAST_FP8_E4M3] = &isa_avx2::d2fp8_any<e4m3>;
+    t.cvt[OMNICAST_FP64][OMNICAST_FP8_E5M2] = &isa_avx2::d2fp8_any<e5m2>;
+    t.cvt[OMNICAST_FP32][OMNICAST_FP8_E4M3] = &isa_avx2::s2fp8_any<e4m3>;
+    t.cvt[OMNICAST_FP32][OMNICAST_FP8_E5M2] = &isa_avx2::s2fp8_any<e5m2>;
+    t.cvt[OMNICAST_FP16][OMNICAST_FP8_E4M3] = &isa_avx2::h2fp8_any<e4m3>;
+    t.cvt[OMNICAST_FP16][OMNICAST_FP8_E5M2] = &isa_avx2::h2fp8_any<e5m2>;
+    t.cvt[OMNICAST_FP32][OMNICAST_INT8]  = &isa_avx2::s2int<int8_t>;
+    t.cvt[OMNICAST_FP32][OMNICAST_INT16] = &isa_avx2::s2int<int16_t>;
+    t.cvt[OMNICAST_FP32][OMNICAST_INT32] = &isa_avx2::s2int<int32_t>;
+    t.cvt[OMNICAST_FP64][OMNICAST_INT8]  = &isa_avx2::d2int<int8_t>;
+    t.cvt[OMNICAST_FP64][OMNICAST_INT16] = &isa_avx2::d2int<int16_t>;
+    t.cvt[OMNICAST_FP64][OMNICAST_INT32] = &isa_avx2::d2int<int32_t>;
 }
 
 } /* namespace cpu */
-} /* namespace omc */
+} /* namespace omnicast */
 
 #else
-namespace omc { namespace cpu { void fill_table_avx2(Table &t) { t.name = nullptr; } } }
+namespace omnicast { namespace cpu { void fill_table_avx2(Table &t) { t.name = nullptr; } } }
 #endif

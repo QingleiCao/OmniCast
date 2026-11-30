@@ -4,20 +4,20 @@
  *
  * This header is compiled once per instruction set (cpu_isa_*.cpp), each time
  * with that ISA's compiler flags and inside its own namespace, so the same
- * branch-free element functions of omc_scalar.hpp vectorize for SSE2, AVX2,
+ * branch-free element functions of omnicast_scalar.hpp vectorize for SSE2, AVX2,
  * AVX-512 or NEON. ISA files then replace the entries for which hand-written
  * intrinsics are faster (FP16 and FP64 conversions on x86 use the hardware
  * converts that compilers do not generate from the integer code).
  */
-#ifndef OMC_CPU_KERNELS_HPP
-#define OMC_CPU_KERNELS_HPP
+#ifndef OMNICAST_CPU_KERNELS_HPP
+#define OMNICAST_CPU_KERNELS_HPP
 
 #include <stddef.h>
 #include <stdint.h>
-#include "../core/omc_scalar.hpp"
+#include "../core/omnicast_scalar.hpp"
 #include "omnicast/omnicast.h"
 
-namespace omc {
+namespace omnicast {
 namespace cpu {
 
 /** Parameters seen by a contiguous kernel. For stochastic rounding, element
@@ -34,7 +34,7 @@ using KFn    = void (*)(const void *src, void *dst, size_t n, const KParams &p);
 /** max |src[k]| as double (NaN ignored) */
 using AmaxFn = double (*)(const void *src, size_t n);
 
-constexpr int NT = OMC_NUM_DTYPES;
+constexpr int NT = OMNICAST_NUM_DTYPES;
 
 struct Table {
     const char *name;
@@ -45,27 +45,27 @@ struct Table {
     AmaxFn amax[NT];
 };
 
-/* C type of each omc_dtype_t, in enum order */
-#define OMC_FOR_EACH_TYPE(X) \
-    X(OMC_FP64, double)  X(OMC_FP32, float)   X(OMC_FP16, ::omc::f16) X(OMC_BF16, ::omc::bf16) \
-    X(OMC_FP8_E4M3, ::omc::e4m3) X(OMC_FP8_E5M2, ::omc::e5m2) \
-    X(OMC_INT8, int8_t)  X(OMC_INT16, int16_t) X(OMC_INT32, int32_t) X(OMC_INT64, int64_t) \
-    X(OMC_UINT8, uint8_t) X(OMC_UINT16, uint16_t) X(OMC_UINT32, uint32_t) X(OMC_UINT64, uint64_t)
+/* C type of each omnicast_dtype_t, in enum order */
+#define OMNICAST_FOR_EACH_TYPE(X) \
+    X(OMNICAST_FP64, double)  X(OMNICAST_FP32, float)   X(OMNICAST_FP16, ::omnicast::f16) X(OMNICAST_BF16, ::omnicast::bf16) \
+    X(OMNICAST_FP8_E4M3, ::omnicast::e4m3) X(OMNICAST_FP8_E5M2, ::omnicast::e5m2) \
+    X(OMNICAST_INT8, int8_t)  X(OMNICAST_INT16, int16_t) X(OMNICAST_INT32, int32_t) X(OMNICAST_INT64, int64_t) \
+    X(OMNICAST_UINT8, uint8_t) X(OMNICAST_UINT16, uint16_t) X(OMNICAST_UINT32, uint32_t) X(OMNICAST_UINT64, uint64_t)
 
 } /* namespace cpu */
-} /* namespace omc */
+} /* namespace omnicast */
 
-#endif /* OMC_CPU_KERNELS_HPP */
+#endif /* OMNICAST_CPU_KERNELS_HPP */
 
 /* ------------------------------------------------------------------------ */
-/* Generic kernels: included by each ISA file with OMC_ISA_NS defined       */
+/* Generic kernels: included by each ISA file with OMNICAST_ISA_NS defined       */
 /* ------------------------------------------------------------------------ */
-#if defined(OMC_ISA_NS) && !defined(OMC_CPU_GENERIC_DONE)
-#define OMC_CPU_GENERIC_DONE
+#if defined(OMNICAST_ISA_NS) && !defined(OMNICAST_CPU_GENERIC_DONE)
+#define OMNICAST_CPU_GENERIC_DONE
 
-namespace omc {
+namespace omnicast {
 namespace cpu {
-namespace OMC_ISA_NS {
+namespace OMNICAST_ISA_NS {
 
 /* The option flags are hoisted out of the loops so that each loop body is
  * constant and vectorizes. */
@@ -164,21 +164,21 @@ static void fill_pair(Table &t, int si, int di) {
 
 template <class S>
 static void fill_src(Table &t, int si) {
-#define OMC_FILL_DST(E, T) fill_pair<S, T>(t, si, (int)E);
-    OMC_FOR_EACH_TYPE(OMC_FILL_DST)
-#undef OMC_FILL_DST
+#define OMNICAST_FILL_DST(E, T) fill_pair<S, T>(t, si, (int)E);
+    OMNICAST_FOR_EACH_TYPE(OMNICAST_FILL_DST)
+#undef OMNICAST_FILL_DST
     if constexpr (Traits<S>::is_float) t.amax[si] = &k_amax<S>;
     else                              t.amax[si] = nullptr;
 }
 
 static void fill_generic(Table &t) {
-#define OMC_FILL_SRC(E, T) fill_src<T>(t, (int)E);
-    OMC_FOR_EACH_TYPE(OMC_FILL_SRC)
-#undef OMC_FILL_SRC
+#define OMNICAST_FILL_SRC(E, T) fill_src<T>(t, (int)E);
+    OMNICAST_FOR_EACH_TYPE(OMNICAST_FILL_SRC)
+#undef OMNICAST_FILL_SRC
 }
 
-} /* namespace OMC_ISA_NS */
+} /* namespace OMNICAST_ISA_NS */
 } /* namespace cpu */
-} /* namespace omc */
+} /* namespace omnicast */
 
 #endif

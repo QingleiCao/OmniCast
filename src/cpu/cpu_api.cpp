@@ -14,16 +14,16 @@
 #include <omp.h>
 #endif
 #include "cpu_kernels.hpp"
-#include "../core/omc_common.hpp"
+#include "../core/omnicast_common.hpp"
 
-namespace omc {
+namespace omnicast {
 namespace cpu {
 
 void fill_table_generic(Table &t);
-#if defined(OMC_HAVE_AVX2_TU)
+#if defined(OMNICAST_HAVE_AVX2_TU)
 void fill_table_avx2(Table &t);
 #endif
-#if defined(OMC_HAVE_AVX512_TU)
+#if defined(OMNICAST_HAVE_AVX512_TU)
 void fill_table_avx512(Table &t);
 #endif
 
@@ -54,10 +54,10 @@ bool cpu_has_avx512() {
 const Table *pick(const char *name) {
     if (!name) return nullptr;
     if (!strcmp(name, "generic") || !strcmp(name, "neon") || !strcmp(name, "scalar")) return &g_generic;
-#if defined(OMC_HAVE_AVX2_TU)
+#if defined(OMNICAST_HAVE_AVX2_TU)
     if (!strcmp(name, "avx2") && g_avx2.name && cpu_has_avx2()) return &g_avx2;
 #endif
-#if defined(OMC_HAVE_AVX512_TU)
+#if defined(OMNICAST_HAVE_AVX512_TU)
     if (!strcmp(name, "avx512") && g_avx512.name && cpu_has_avx512()) return &g_avx512;
 #endif
     return nullptr;
@@ -69,21 +69,21 @@ void init_tables() {
     memset(&g_avx512, 0, sizeof(Table));
     fill_table_generic(g_generic);
     const Table *best = &g_generic;
-#if defined(OMC_HAVE_AVX2_TU)
+#if defined(OMNICAST_HAVE_AVX2_TU)
     fill_table_avx2(g_avx2);
     if (g_avx2.name && cpu_has_avx2()) best = &g_avx2;
 #endif
-#if defined(OMC_HAVE_AVX512_TU)
+#if defined(OMNICAST_HAVE_AVX512_TU)
     fill_table_avx512(g_avx512);
     if (g_avx512.name && cpu_has_avx512()) best = &g_avx512;
 #endif
-#if defined(OMC_HAVE_AVX2_TU) && defined(OMC_HAVE_AVX512_TU)
+#if defined(OMNICAST_HAVE_AVX2_TU) && defined(OMNICAST_HAVE_AVX512_TU)
     /* float -> integer: the AVX2 kernels (clamp, truncating convert,
      * saturating packs) beat the generic AVX-512 loops (fp32 -> int8: 0.16
      * against 0.22 ns per element on Skylake-SP) */
     if (g_avx512.name && g_avx2.name)
-        for (int s = OMC_FP64; s <= OMC_FP32; s++)
-            for (int d : {OMC_INT8, OMC_INT16, OMC_INT32}) g_avx512.cvt[s][d] = g_avx2.cvt[s][d];
+        for (int s = OMNICAST_FP64; s <= OMNICAST_FP32; s++)
+            for (int d : {OMNICAST_INT8, OMNICAST_INT16, OMNICAST_INT32}) g_avx512.cvt[s][d] = g_avx2.cvt[s][d];
 #endif
     const Table *forced = pick(getenv("OMNICAST_CPU_ISA"));
     g_active.store(forced ? forced : best);
@@ -148,41 +148,41 @@ struct Plan {
 };
 
 /** Validate options and pick the kernel. src/ld/m/n describe the source for
- *  OMC_SCALE_DYNAMIC_POW2. Host calls read OMC_SCALE_DEVICE's factor from
+ *  OMNICAST_SCALE_DYNAMIC_POW2. Host calls read OMNICAST_SCALE_DEVICE's factor from
  *  host memory (scale_ptr[0]). */
-omc_status_t make_plan(omc_dtype_t st, omc_dtype_t dt, const omc_options_t *o, Plan &pl,
+omnicast_status_t make_plan(omnicast_dtype_t st, omnicast_dtype_t dt, const omnicast_options_t *o, Plan &pl,
                        const void *src, int64_t ld, int64_t m, int64_t n) {
-    if ((unsigned)st >= OMC_NUM_DTYPES || (unsigned)dt >= OMC_NUM_DTYPES) return OMC_ERROR_INVALID_VALUE;
-    static const omc_options_t zero = {};
+    if ((unsigned)st >= OMNICAST_NUM_DTYPES || (unsigned)dt >= OMNICAST_NUM_DTYPES) return OMNICAST_ERROR_INVALID_VALUE;
+    static const omnicast_options_t zero = {};
     if (!o) o = &zero;
     const Table &t = table();
-    pl.si = omc_dtype_size(st);
-    pl.so = omc_dtype_size(dt);
+    pl.si = omnicast_dtype_size(st);
+    pl.so = omnicast_dtype_size(dt);
     pl.p = KParams{};
-    pl.p.eo.sat = (o->flags & OMC_FLAG_SATURATE) != 0;
-    pl.p.eo.rne = (o->rounding == OMC_ROUND_NEAREST_EVEN);
+    pl.p.eo.sat = (o->flags & OMNICAST_FLAG_SATURATE) != 0;
+    pl.p.eo.rne = (o->rounding == OMNICAST_ROUND_NEAREST_EVEN);
     pl.p.seed   = o->seed;
     pl.memcpy_ok = false;
-    if ((unsigned)o->rounding > (unsigned)OMC_ROUND_STOCHASTIC) return OMC_ERROR_INVALID_VALUE;
-    if (o->rounding == OMC_ROUND_TOWARD_ZERO && omc_dtype_is_float(dt)) return OMC_ERROR_NOT_SUPPORTED;
-    const bool sr = (o->rounding == OMC_ROUND_STOCHASTIC);
-    if (sr && !t.sr[st][dt]) return OMC_ERROR_NOT_SUPPORTED;
+    if ((unsigned)o->rounding > (unsigned)OMNICAST_ROUND_STOCHASTIC) return OMNICAST_ERROR_INVALID_VALUE;
+    if (o->rounding == OMNICAST_ROUND_TOWARD_ZERO && omnicast_dtype_is_float(dt)) return OMNICAST_ERROR_NOT_SUPPORTED;
+    const bool sr = (o->rounding == OMNICAST_ROUND_STOCHASTIC);
+    if (sr && !t.sr[st][dt]) return OMNICAST_ERROR_NOT_SUPPORTED;
     bool scaled = true;
     switch (o->scale_mode) {
-    case OMC_SCALE_NONE:
+    case OMNICAST_SCALE_NONE:
         scaled = false;
         break;
-    case OMC_SCALE_HOST:
+    case OMNICAST_SCALE_HOST:
         pl.p.scale = o->scale;
         break;
-    case OMC_SCALE_DEVICE:
-        if (!o->scale_ptr) return OMC_ERROR_INVALID_VALUE;
+    case OMNICAST_SCALE_DEVICE:
+        if (!o->scale_ptr) return OMNICAST_ERROR_INVALID_VALUE;
         pl.p.scale = o->scale_ptr[0];
         break;
-    case OMC_SCALE_DYNAMIC_POW2: {
-        if (!omc_dtype_is_float(st) || !o->scale_ptr) return OMC_ERROR_INVALID_VALUE;
+    case OMNICAST_SCALE_DYNAMIC_POW2: {
+        if (!omnicast_dtype_is_float(st) || !o->scale_ptr) return OMNICAST_ERROR_INVALID_VALUE;
         double amax = 0.0;
-        if (src) omc_amax_2d(st, src, ld, m, n, &amax);
+        if (src) omnicast_amax_2d(st, src, ld, m, n, &amax);
         const float target = (o->scale_max > 0.0f) ? o->scale_max : max_finite_of(dt);
         const float af = (float)amax;
         const float s = pow2_scale(af, target);
@@ -193,7 +193,7 @@ omc_status_t make_plan(omc_dtype_t st, omc_dtype_t dt, const omc_options_t *o, P
         break;
     }
     default:
-        return OMC_ERROR_INVALID_VALUE;
+        return OMNICAST_ERROR_INVALID_VALUE;
     }
     if (sr) {
         pl.fn = scaled ? t.sr_scaled[st][dt] : t.sr[st][dt];
@@ -203,10 +203,10 @@ omc_status_t make_plan(omc_dtype_t st, omc_dtype_t dt, const omc_options_t *o, P
         pl.fn = t.cvt[st][dt];
         pl.memcpy_ok = (st == dt) && !pl.p.eo.sat;
     }
-    return pl.fn ? OMC_SUCCESS : OMC_ERROR_NOT_SUPPORTED;
+    return pl.fn ? OMNICAST_SUCCESS : OMNICAST_ERROR_NOT_SUPPORTED;
 }
 
-inline int nthreads(const omc_options_t *o, size_t work) {
+inline int nthreads(const omnicast_options_t *o, size_t work) {
 #if defined(_OPENMP)
     if (!o || o->num_threads <= 1) return 1;
     /* at least 32K elements per thread */
@@ -404,15 +404,15 @@ struct Geom {
     bool tr;
     int64_t rows, cols, dr, dc;
 };
-inline omc_status_t geometry(const omc_options_t *o, int64_t m, int64_t n, Geom &g) {
-    if (m < 0 || n < 0) return OMC_ERROR_INVALID_VALUE;
-    g.tr = o && (o->flags & OMC_FLAG_TRANSPOSE);
+inline omnicast_status_t geometry(const omnicast_options_t *o, int64_t m, int64_t n, Geom &g) {
+    if (m < 0 || n < 0) return OMNICAST_ERROR_INVALID_VALUE;
+    g.tr = o && (o->flags & OMNICAST_FLAG_TRANSPOSE);
     g.rows = g.tr ? n : m;
     g.cols = g.tr ? m : n;
     g.dr = (o && o->dst_rows > 0) ? o->dst_rows : g.rows;
     g.dc = (o && o->dst_cols > 0) ? o->dst_cols : g.cols;
-    if (g.dr < g.rows || g.dc < g.cols) return OMC_ERROR_INVALID_VALUE;
-    return OMC_SUCCESS;
+    if (g.dr < g.rows || g.dc < g.cols) return OMNICAST_ERROR_INVALID_VALUE;
+    return OMNICAST_SUCCESS;
 }
 
 /** In place, m-by-n: the source has leading dimension lds (src_type
@@ -420,34 +420,34 @@ inline omc_status_t geometry(const omc_options_t *o, int64_t m, int64_t n, Geom 
  *  padding and with lds == ldd: a single pass (columns front to back when
  *  elements shrink, back to front when they grow). Otherwise the result goes
  *  through a temporary of dr x dc elements and is copied back. */
-omc_status_t inplace_2d(omc_dtype_t st, omc_dtype_t dt, void *buf, int64_t lds, int64_t ldd,
-                        int64_t m, int64_t n, const omc_options_t *opts) {
+omnicast_status_t inplace_2d(omnicast_dtype_t st, omnicast_dtype_t dt, void *buf, int64_t lds, int64_t ldd,
+                        int64_t m, int64_t n, const omnicast_options_t *opts) {
     Geom g;
-    omc_status_t r = geometry(opts, m, n, g);
-    if (r != OMC_SUCCESS) return r;
-    if (g.dr == 0 || g.dc == 0) return OMC_SUCCESS;
-    if (!buf || lds < std::max<int64_t>(1, m) || ldd < std::max<int64_t>(1, g.dr)) return OMC_ERROR_INVALID_VALUE;
+    omnicast_status_t r = geometry(opts, m, n, g);
+    if (r != OMNICAST_SUCCESS) return r;
+    if (g.dr == 0 || g.dc == 0) return OMNICAST_SUCCESS;
+    if (!buf || lds < std::max<int64_t>(1, m) || ldd < std::max<int64_t>(1, g.dr)) return OMNICAST_ERROR_INVALID_VALUE;
     const bool padded = (g.dr != g.rows) || (g.dc != g.cols);
     if (g.tr || padded || lds != ldd) {
-        const size_t so = omc_dtype_size(dt);
-        if (so == 0) return OMC_ERROR_INVALID_VALUE;
+        const size_t so = omnicast_dtype_size(dt);
+        if (so == 0) return OMNICAST_ERROR_INVALID_VALUE;
         char *tmp = (char *)malloc((size_t)g.dr * (size_t)g.dc * so);
-        if (!tmp) return OMC_ERROR_ALLOCATION;
-        r = omc_convert_2d(st, buf, lds, dt, tmp, g.dr, m, n, opts);
-        if (r == OMC_SUCCESS)
+        if (!tmp) return OMNICAST_ERROR_ALLOCATION;
+        r = omnicast_convert_2d(st, buf, lds, dt, tmp, g.dr, m, n, opts);
+        if (r == OMNICAST_SUCCESS)
             for (int64_t j = 0; j < g.dc; j++)
                 memcpy((char *)buf + (size_t)j * ldd * so, tmp + (size_t)j * g.dr * so, (size_t)g.dr * so);
         free(tmp);
         return r;
     }
-    if (m == 0 || n == 0) return OMC_SUCCESS;
+    if (m == 0 || n == 0) return OMNICAST_SUCCESS;
     const int64_t ld = lds;
     Plan pl;
     r = make_plan(st, dt, opts, pl, buf, ld, m, n);
-    if (r != OMC_SUCCESS) return r;
-    if (pl.memcpy_ok) return OMC_SUCCESS;
+    if (r != OMNICAST_SUCCESS) return r;
+    if (pl.memcpy_ok) return OMNICAST_SUCCESS;
     char *b = (char *)buf;
-    const bool sr = opts && opts->rounding == OMC_ROUND_STOCHASTIC;
+    const bool sr = opts && opts->rounding == OMNICAST_ROUND_STOCHASTIC;
     if (ld == m && !sr) {
         inplace_run(pl, b, b, (size_t)m * n, 0, 0);
     } else if (pl.so <= pl.si) {
@@ -457,7 +457,7 @@ omc_status_t inplace_2d(omc_dtype_t st, omc_dtype_t dt, void *buf, int64_t lds, 
         for (int64_t j = n - 1; j >= 0; j--)
             inplace_run(pl, b + (size_t)j * ld * pl.si, b + (size_t)j * ld * pl.so, (size_t)m, 0, (uint32_t)j);
     }
-    return OMC_SUCCESS;
+    return OMNICAST_SUCCESS;
 }
 } /* namespace */
 
@@ -471,50 +471,50 @@ int set_isa(const char *name) {
     return 0;
 }
 
-KFn generic_cvt(omc_dtype_t s, omc_dtype_t d) { table(); return g_generic.cvt[s][d]; }
+KFn generic_cvt(omnicast_dtype_t s, omnicast_dtype_t d) { table(); return g_generic.cvt[s][d]; }
 
 } /* namespace cpu */
-} /* namespace omc */
+} /* namespace omnicast */
 
-using namespace omc;
-using namespace omc::cpu;
+using namespace omnicast;
+using namespace omnicast::cpu;
 
 extern "C" {
 
-const char *omc_cpu_isa(void) { return omc::cpu::active_isa(); }
-int omc_cpu_set_isa(const char *name) { return omc::cpu::set_isa(name); }
+const char *omnicast_cpu_isa(void) { return omnicast::cpu::active_isa(); }
+int omnicast_cpu_set_isa(const char *name) { return omnicast::cpu::set_isa(name); }
 
-omc_status_t omc_convert(omc_dtype_t st, const void *src, omc_dtype_t dt, void *dst,
-                         size_t count, const omc_options_t *opts) {
-    if (count == 0) return OMC_SUCCESS;
-    if (!src || !dst) return OMC_ERROR_INVALID_VALUE;
+omnicast_status_t omnicast_convert(omnicast_dtype_t st, const void *src, omnicast_dtype_t dt, void *dst,
+                         size_t count, const omnicast_options_t *opts) {
+    if (count == 0) return OMNICAST_SUCCESS;
+    if (!src || !dst) return OMNICAST_ERROR_INVALID_VALUE;
     FpEnvGuard fpe;
-    if (opts && (opts->flags & OMC_FLAG_TRANSPOSE)) return OMC_ERROR_INVALID_VALUE;
-    if (src == dst) return omc_convert_inplace(st, dt, dst, count, opts);
+    if (opts && (opts->flags & OMNICAST_FLAG_TRANSPOSE)) return OMNICAST_ERROR_INVALID_VALUE;
+    if (src == dst) return omnicast_convert_inplace(st, dt, dst, count, opts);
     Plan pl;
-    omc_status_t r = make_plan(st, dt, opts, pl, src, (int64_t)count, (int64_t)count, 1);
-    if (r != OMC_SUCCESS) return r;
+    omnicast_status_t r = make_plan(st, dt, opts, pl, src, (int64_t)count, (int64_t)count, 1);
+    if (r != OMNICAST_SUCCESS) return r;
     run1d_threads(pl, (const char *)src, (char *)dst, count, nthreads(opts, count));
-    return OMC_SUCCESS;
+    return OMNICAST_SUCCESS;
 }
 
-omc_status_t omc_convert_2d(omc_dtype_t st, const void *src, int64_t lds,
-                            omc_dtype_t dt, void *dst, int64_t ldd,
-                            int64_t m, int64_t n, const omc_options_t *opts) {
+omnicast_status_t omnicast_convert_2d(omnicast_dtype_t st, const void *src, int64_t lds,
+                            omnicast_dtype_t dt, void *dst, int64_t ldd,
+                            int64_t m, int64_t n, const omnicast_options_t *opts) {
     FpEnvGuard fpe;
     Geom g;
-    omc_status_t r = geometry(opts, m, n, g);
-    if (r != OMC_SUCCESS) return r;
-    if (g.dr == 0 || g.dc == 0) return OMC_SUCCESS;
-    if (!dst || (m > 0 && n > 0 && !src)) return OMC_ERROR_INVALID_VALUE;
-    if (lds < std::max<int64_t>(1, m) || ldd < std::max<int64_t>(1, g.dr)) return OMC_ERROR_INVALID_VALUE;
+    omnicast_status_t r = geometry(opts, m, n, g);
+    if (r != OMNICAST_SUCCESS) return r;
+    if (g.dr == 0 || g.dc == 0) return OMNICAST_SUCCESS;
+    if (!dst || (m > 0 && n > 0 && !src)) return OMNICAST_ERROR_INVALID_VALUE;
+    if (lds < std::max<int64_t>(1, m) || ldd < std::max<int64_t>(1, g.dr)) return OMNICAST_ERROR_INVALID_VALUE;
     if (src == dst) return inplace_2d(st, dt, dst, lds, ldd, m, n, opts);
     Plan pl;
     r = make_plan(st, dt, opts, pl, src, lds, m, n);
-    if (r != OMC_SUCCESS) return r;
+    if (r != OMNICAST_SUCCESS) return r;
     const char *s = (const char *)src;
     char *d = (char *)dst;
-    const bool sr = opts && opts->rounding == OMC_ROUND_STOCHASTIC;
+    const bool sr = opts && opts->rounding == OMNICAST_ROUND_STOCHASTIC;
     if (m > 0 && n > 0) {
         if (!g.tr) {
             if (!sr && lds == m && ldd == m) {
@@ -542,39 +542,39 @@ omc_status_t omc_convert_2d(omc_dtype_t st, const void *src, int64_t lds,
         }
     }
     pad_zero(d, ldd, pl.so, g.rows, g.cols, g.dr, g.dc);
-    return OMC_SUCCESS;
+    return OMNICAST_SUCCESS;
 }
 
-omc_status_t omc_convert_inplace(omc_dtype_t st, omc_dtype_t dt, void *buf, size_t count,
-                                 const omc_options_t *opts) {
-    if (count == 0) return OMC_SUCCESS;
-    if (!buf) return OMC_ERROR_INVALID_VALUE;
+omnicast_status_t omnicast_convert_inplace(omnicast_dtype_t st, omnicast_dtype_t dt, void *buf, size_t count,
+                                 const omnicast_options_t *opts) {
+    if (count == 0) return OMNICAST_SUCCESS;
+    if (!buf) return OMNICAST_ERROR_INVALID_VALUE;
     FpEnvGuard fpe;
-    if (opts && (opts->flags & OMC_FLAG_TRANSPOSE)) return OMC_ERROR_INVALID_VALUE;
+    if (opts && (opts->flags & OMNICAST_FLAG_TRANSPOSE)) return OMNICAST_ERROR_INVALID_VALUE;
     Plan pl;
-    omc_status_t r = make_plan(st, dt, opts, pl, buf, (int64_t)count, (int64_t)count, 1);
-    if (r != OMC_SUCCESS) return r;
-    if (pl.memcpy_ok) return OMC_SUCCESS;
+    omnicast_status_t r = make_plan(st, dt, opts, pl, buf, (int64_t)count, (int64_t)count, 1);
+    if (r != OMNICAST_SUCCESS) return r;
+    if (pl.memcpy_ok) return OMNICAST_SUCCESS;
     inplace_run(pl, (char *)buf, (char *)buf, count, 0, 0);
-    return OMC_SUCCESS;
+    return OMNICAST_SUCCESS;
 }
 
-omc_status_t omc_convert_inplace_2d(omc_dtype_t st, omc_dtype_t dt, void *buf, int64_t ld,
-                                    int64_t m, int64_t n, const omc_options_t *opts) {
+omnicast_status_t omnicast_convert_inplace_2d(omnicast_dtype_t st, omnicast_dtype_t dt, void *buf, int64_t ld,
+                                    int64_t m, int64_t n, const omnicast_options_t *opts) {
     FpEnvGuard fpe;
     return inplace_2d(st, dt, buf, ld, ld, m, n, opts);
 }
 
-omc_status_t omc_amax_2d(omc_dtype_t type, const void *src, int64_t ld, int64_t m, int64_t n, double *amax) {
-    if ((unsigned)type >= OMC_NUM_DTYPES || !amax || m < 0 || n < 0 || (m > 0 && ld < m))
-        return OMC_ERROR_INVALID_VALUE;
+omnicast_status_t omnicast_amax_2d(omnicast_dtype_t type, const void *src, int64_t ld, int64_t m, int64_t n, double *amax) {
+    if ((unsigned)type >= OMNICAST_NUM_DTYPES || !amax || m < 0 || n < 0 || (m > 0 && ld < m))
+        return OMNICAST_ERROR_INVALID_VALUE;
     *amax = 0.0;
     FpEnvGuard fpe;
     const AmaxFn f = table().amax[type];
-    if (!f) return OMC_ERROR_NOT_SUPPORTED;
-    if (m == 0 || n == 0) return OMC_SUCCESS;
-    if (!src) return OMC_ERROR_INVALID_VALUE;
-    const size_t sz = omc_dtype_size(type);
+    if (!f) return OMNICAST_ERROR_NOT_SUPPORTED;
+    if (m == 0 || n == 0) return OMNICAST_SUCCESS;
+    if (!src) return OMNICAST_ERROR_INVALID_VALUE;
+    const size_t sz = omnicast_dtype_size(type);
     double r = 0.0;
     if (ld == m) {
         r = f(src, (size_t)m * n);
@@ -582,26 +582,26 @@ omc_status_t omc_amax_2d(omc_dtype_t type, const void *src, int64_t ld, int64_t 
         for (int64_t j = 0; j < n; j++) r = std::max(r, f((const char *)src + (size_t)j * ld * sz, (size_t)m));
     }
     *amax = r;
-    return OMC_SUCCESS;
+    return OMNICAST_SUCCESS;
 }
 
-omc_status_t omc_convert_scalar(omc_dtype_t st, const void *src, omc_dtype_t dt, void *dst,
-                                const omc_options_t *opts) {
-    return omc_convert(st, src, dt, dst, 1, opts);
+omnicast_status_t omnicast_convert_scalar(omnicast_dtype_t st, const void *src, omnicast_dtype_t dt, void *dst,
+                                const omnicast_options_t *opts) {
+    return omnicast_convert(st, src, dt, dst, 1, opts);
 }
 
 /* Scalars */
-uint16_t omc_fp32_to_fp16(float x) { FpEnvGuard fpe; return (uint16_t)enc_f32<FmtF16>(x, false); }
-uint16_t omc_fp64_to_fp16(double x) { FpEnvGuard fpe; return (uint16_t)enc_f32<FmtF16>(f64_to_f32_ro(x), false); }
-float    omc_fp16_to_fp32(uint16_t h) { FpEnvGuard fpe; return dec_f32<FmtF16>(h); }
-uint16_t omc_fp32_to_bf16(float x) { FpEnvGuard fpe; return (uint16_t)enc_f32<FmtBF16>(x, false); }
-uint16_t omc_fp64_to_bf16(double x) { FpEnvGuard fpe; return (uint16_t)enc_f32<FmtBF16>(f64_to_f32_ro(x), false); }
-float    omc_bf16_to_fp32(uint16_t h) { FpEnvGuard fpe; return dec_f32<FmtBF16>(h); }
-uint8_t  omc_fp32_to_e4m3(float x, int sat) { FpEnvGuard fpe; return (uint8_t)enc_f32<FmtE4M3>(x, sat != 0); }
-uint8_t  omc_fp64_to_e4m3(double x, int sat) { FpEnvGuard fpe; return (uint8_t)enc_f32<FmtE4M3>(f64_to_f32_ro(x), sat != 0); }
-float    omc_e4m3_to_fp32(uint8_t h) { FpEnvGuard fpe; return dec_f32<FmtE4M3>(h); }
-uint8_t  omc_fp32_to_e5m2(float x, int sat) { FpEnvGuard fpe; return (uint8_t)enc_f32<FmtE5M2>(x, sat != 0); }
-uint8_t  omc_fp64_to_e5m2(double x, int sat) { FpEnvGuard fpe; return (uint8_t)enc_f32<FmtE5M2>(f64_to_f32_ro(x), sat != 0); }
-float    omc_e5m2_to_fp32(uint8_t h) { FpEnvGuard fpe; return dec_f32<FmtE5M2>(h); }
+uint16_t omnicast_fp32_to_fp16(float x) { FpEnvGuard fpe; return (uint16_t)enc_f32<FmtF16>(x, false); }
+uint16_t omnicast_fp64_to_fp16(double x) { FpEnvGuard fpe; return (uint16_t)enc_f32<FmtF16>(f64_to_f32_ro(x), false); }
+float    omnicast_fp16_to_fp32(uint16_t h) { FpEnvGuard fpe; return dec_f32<FmtF16>(h); }
+uint16_t omnicast_fp32_to_bf16(float x) { FpEnvGuard fpe; return (uint16_t)enc_f32<FmtBF16>(x, false); }
+uint16_t omnicast_fp64_to_bf16(double x) { FpEnvGuard fpe; return (uint16_t)enc_f32<FmtBF16>(f64_to_f32_ro(x), false); }
+float    omnicast_bf16_to_fp32(uint16_t h) { FpEnvGuard fpe; return dec_f32<FmtBF16>(h); }
+uint8_t  omnicast_fp32_to_e4m3(float x, int sat) { FpEnvGuard fpe; return (uint8_t)enc_f32<FmtE4M3>(x, sat != 0); }
+uint8_t  omnicast_fp64_to_e4m3(double x, int sat) { FpEnvGuard fpe; return (uint8_t)enc_f32<FmtE4M3>(f64_to_f32_ro(x), sat != 0); }
+float    omnicast_e4m3_to_fp32(uint8_t h) { FpEnvGuard fpe; return dec_f32<FmtE4M3>(h); }
+uint8_t  omnicast_fp32_to_e5m2(float x, int sat) { FpEnvGuard fpe; return (uint8_t)enc_f32<FmtE5M2>(x, sat != 0); }
+uint8_t  omnicast_fp64_to_e5m2(double x, int sat) { FpEnvGuard fpe; return (uint8_t)enc_f32<FmtE5M2>(f64_to_f32_ro(x), sat != 0); }
+float    omnicast_e5m2_to_fp32(uint8_t h) { FpEnvGuard fpe; return dec_f32<FmtE5M2>(h); }
 
 } /* extern "C" */

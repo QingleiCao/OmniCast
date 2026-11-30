@@ -8,9 +8,9 @@
  */
 #include <cstdio>
 #include <cuda_runtime.h>
-#include "../src/core/omc_scalar.hpp"
+#include "../src/core/omnicast_scalar.hpp"
 
-using namespace omc;
+using namespace omnicast;
 
 template <class D, class F>
 __global__ void k_check_f32(unsigned long long base, unsigned long long count, unsigned long long *bad,

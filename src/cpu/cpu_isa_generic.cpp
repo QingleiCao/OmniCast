@@ -1,14 +1,14 @@
 /** @file cpu_isa_generic.cpp
  *  @brief Baseline kernels (SSE2 on x86-64, NEON on AArch64): the generic
  *  kernels, auto-vectorized for the compiler's default target. */
-#define OMC_ISA_NS isa_generic
+#define OMNICAST_ISA_NS isa_generic
 #include "cpu_kernels.hpp"
 
 #if defined(__aarch64__) && defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
 
-namespace omc {
+namespace omnicast {
 namespace cpu {
 
 #if defined(__aarch64__) && defined(__ARM_NEON) && defined(__ARM_FP16_FORMAT_IEEE)
@@ -88,12 +88,12 @@ void fill_table_generic(Table &t) {
 #endif
     isa_generic::fill_generic(t);
 #if defined(__aarch64__) && defined(__ARM_NEON) && defined(__ARM_FP16_FORMAT_IEEE)
-    t.cvt[OMC_FP32][OMC_FP16] = &isa_generic::neon_s2h_any;
-    t.cvt[OMC_FP16][OMC_FP32] = &isa_generic::neon_h2s_any;
-    t.cvt[OMC_FP64][OMC_FP16] = &isa_generic::neon_d2h_any;
-    t.cvt[OMC_FP16][OMC_FP64] = &isa_generic::neon_h2d_any;
+    t.cvt[OMNICAST_FP32][OMNICAST_FP16] = &isa_generic::neon_s2h_any;
+    t.cvt[OMNICAST_FP16][OMNICAST_FP32] = &isa_generic::neon_h2s_any;
+    t.cvt[OMNICAST_FP64][OMNICAST_FP16] = &isa_generic::neon_d2h_any;
+    t.cvt[OMNICAST_FP16][OMNICAST_FP64] = &isa_generic::neon_h2d_any;
 #endif
 }
 
 } /* namespace cpu */
-} /* namespace omc */
+} /* namespace omnicast */

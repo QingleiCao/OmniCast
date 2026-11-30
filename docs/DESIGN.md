@@ -22,20 +22,25 @@ the GPU. Version 2 is a rewrite.
 
 One C header, `omnicast/omnicast.h`, used from C, C++, CUDA and HIP code.
 
-- **Types** are an enum (`OMC_FP64`, ..., `OMC_UINT64`); buffers are `void *`.
+- **Names** start with `omnicast_` / `OMNICAST_` since 2.2.0. 2.0 and 2.1 used
+  `omc_` / `OMC_`; those names remain as deprecated aliases in
+  `omnicast/omnicast_compat.h` (types as typedefs, constants as macros,
+  functions as wrappers kept in the library), until 3.0.
+
+- **Types** are an enum (`OMNICAST_FP64`, ..., `OMNICAST_UINT64`); buffers are `void *`.
   The library has one entry per operation, not one per type pair: 14 × 14
   pairs times the layouts would not be an API.
-- **Operations**: `omc_convert` (1-D), `omc_convert_2d` (column-major, leading
-  dimensions, optional transposition and zero padding), `omc_convert_inplace`
-  and `omc_convert_inplace_2d`, `omc_amax_2d`; the same with `omc_gpu_` taking
-  device pointers and a stream; scalar helpers (`omc_fp32_to_fp16`, ...).
+- **Operations**: `omnicast_convert` (1-D), `omnicast_convert_2d` (column-major, leading
+  dimensions, optional transposition and zero padding), `omnicast_convert_inplace`
+  and `omnicast_convert_inplace_2d`, `omnicast_amax_2d`; the same with `omnicast_gpu_` taking
+  device pointers and a stream; scalar helpers (`omnicast_fp32_to_fp16`, ...).
 - **Options** are a struct whose all-zero value is the default, passed by
   pointer (NULL for the defaults). New options extend the struct without
   changing signatures, and C callers write
-  `&(omc_options_t){ .rounding = OMC_ROUND_STOCHASTIC, .seed = s }` inline.
-- **Errors** are returned (`omc_status_t`), never printed: a library inside a
+  `&(omnicast_options_t){ .rounding = OMNICAST_ROUND_STOCHASTIC, .seed = s }` inline.
+- **Errors** are returned (`omnicast_status_t`), never printed: a library inside a
   runtime must not abort or write to stderr on its own. For CUDA/HIP
-  failures `omc_last_error_detail()` (per thread) names the failed call and
+  failures `omnicast_last_error_detail()` (per thread) names the failed call and
   the runtime's error. Each public GPU entry point first peeks at the
   runtime's last error: one left pending by earlier code is reported as
   pending (nothing launched, error left in place) instead of coming back
@@ -49,7 +54,7 @@ One C header, `omnicast/omnicast.h`, used from C, C++, CUDA and HIP code.
   saturation, stochastic rounding, the three scale modes and their
   combinations, transposition, padding) runs out of place and in place, on
   the host and on the GPU. In place is either the `_inplace` functions or
-  `dst == src` in `omc_convert` / `omc_convert_2d` (source and destination
+  `dst == src` in `omnicast_convert` / `omnicast_convert_2d` (source and destination
   must be identical or disjoint). In place without transposition or padding
   is a single pass with no allocation (on the GPU for any leading dimension);
   with transposition or padding the result is built in a temporary
@@ -59,13 +64,13 @@ One C header, `omnicast/omnicast.h`, used from C, C++, CUDA and HIP code.
 - **GPU calls** are asynchronous on the given stream and run on the current
   device, like cuBLAS. The in-place and dynamically scaled conversions need a
   small zeroed workspace; OmniCast keeps one per (device, stream) unless the
-  caller passes its own (`omc_gpu_workspace_size`).
+  caller passes its own (`omnicast_gpu_workspace_size`).
 - **Thread safety**: all calls may be made concurrently; the only shared state
   is the CPU dispatch table (set once) and the workspace cache (mutex).
 
 ## Numerics
 
-The scalar definition of every conversion is `src/core/omc_scalar.hpp`,
+The scalar definition of every conversion is `src/core/omnicast_scalar.hpp`,
 compiled as host and device code. The fast paths must match it bit for bit.
 
 **Small formats from FP32** (FP16, BF16, E4M3, E5M2 are one template on the
@@ -123,7 +128,7 @@ floating-point contraction (CUDA `--fmad=false`, HIP `-ffp-contract=off`),
 and an empty `asm` keeps the product: on gfx906 the AMDGPU backend otherwise
 fuses an FP32 multiply with the FP16 conversion that follows into one
 `v_mad_mix` (one rounding instead of two), even with contraction off.
-Dynamic scaling (`OMC_SCALE_DYNAMIC_POW2`) takes float sources and any target
+Dynamic scaling (`OMNICAST_SCALE_DYNAMIC_POW2`) takes float sources and any target
 (for integers the largest value of the type is the default target).
 
 ## CPU backend
@@ -228,7 +233,7 @@ instantiations compile in parallel (35 s per architecture on 32 cores).
   launches.
 - **`k_amax`** reduces with 16-byte loads, 4 columns in flight per thread,
   and writes per-block partials. The last block finishes the reduction and,
-  for `OMC_SCALE_DYNAMIC_POW2`, writes {amax, s, 1/s}; the conversion kernel
+  for `OMNICAST_SCALE_DYNAMIC_POW2`, writes {amax, s, 1/s}; the conversion kernel
   then reads s from device memory. That is two kernels and no memset
   (HiCMA-X: memset, amax, scale, convert). One column in flight per thread
   was too few on the Radeon VII (with four, the whole convert is 1.9× faster
@@ -271,7 +276,7 @@ instantiations compile in parallel (35 s per architecture on 32 cores).
 |---|---|
 | `omnicast_exhaustive` | all 2^32 FP32 inputs → FP16/BF16/E4M3/E5M2, both saturation modes, against the CUDA headers; all codes → FP32; FP64 edge cases and 4M random values against an exact reference |
 | `omnicast_cpu` | every pair × 3 option sets × lengths 1..4099 (tails, misalignment) on every CPU path against the scalar core; stochastic rounding against HiCMA-X 0.2; 720 2-D/transposed/padded cases; in place for every pair (1-D and 2-D with ld > m); scaling, amax, threads, errors; 210 cases (14 pairs and option sets × 5 layouts × each CPU path), amax and the scalar functions computed again with FTZ, DAZ and rounding toward zero set in the caller and in the OpenMP threads, bit for bit; the SIMD FP8 encoders on every 47th FP32 pattern (`OMNICAST_TEST_FP8_STRIDE=1`: all), every FP16/BF16 pattern and FP64 edge values |
-| `omnicast_gpu` | every pair × 2 option sets × aligned/misaligned against the host; 896 2-D/transposed/padded/stochastic cases; in place for every pair up to 10^6 elements, 4 concurrent streams × 20 calls; dynamic and device scaling; 144 fused dynamic-scale transposed cases (float sources, nearest and stochastic, NaN/infinity, 1 to many tiles per block) and 4 concurrent streams × 8 calls with a different scale each; errors: a runtime error left pending before each entry point (reported as pending, left in place, nothing launched), a "not ready" event query before each entry point (no error), and a temporary too large for the GPU (`OMC_ERROR_ALLOCATION`, named, not left pending) |
+| `omnicast_gpu` | every pair × 2 option sets × aligned/misaligned against the host; 896 2-D/transposed/padded/stochastic cases; in place for every pair up to 10^6 elements, 4 concurrent streams × 20 calls; dynamic and device scaling; 144 fused dynamic-scale transposed cases (float sources, nearest and stochastic, NaN/infinity, 1 to many tiles per block) and 4 concurrent streams × 8 calls with a different scale each; errors: a runtime error left pending before each entry point (reported as pending, left in place, nothing launched), a "not ready" event query before each entry point (no error), and a temporary too large for the GPU (`OMNICAST_ERROR_ALLOCATION`, named, not left pending) |
 | `omnicast_native_fp8` | CUDA, sm_89+: the hardware FP8 encode against the integer encoder on all 2^32 FP32 inputs (E4M3, E5M2) and 2^30 FP64 values |
 | `omnicast_modes`, `omnicast_modes_gpu` | every pair × 9 option sets (default, saturate, nearest, host scale, device scale, dynamic scale, stochastic, stochastic + scale, stochastic + dynamic) × 6 layouts (1-D, 2-D, ld > m, transposed, padded, both) × {out of place, in place, dst == src}, small odd and multi-chunk sizes, aligned and not: 15288 calls per mode, against the generic host conversion, on every host code path and on the GPU |
 

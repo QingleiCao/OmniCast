@@ -4,14 +4,14 @@
  * public GPU API (gpu_api.cu) and the per-source-type kernel units
  * (gpu_inst_*.cu).
  */
-#ifndef OMC_GPU_RT_HPP
-#define OMC_GPU_RT_HPP
+#ifndef OMNICAST_GPU_RT_HPP
+#define OMNICAST_GPU_RT_HPP
 
 #include <stdint.h>
 #include <stddef.h>
 #include "omnicast/omnicast.h"
 
-#if defined(OMC_BACKEND_HIP)
+#if defined(OMNICAST_BACKEND_HIP)
 #include <hip/hip_runtime.h>
 typedef hipStream_t gpuStream_t;
 typedef hipError_t  gpuError_t;
@@ -21,7 +21,7 @@ typedef hipError_t  gpuError_t;
 #define gpuPeekAtLastError       hipPeekAtLastError
 #define gpuGetErrorName          hipGetErrorName
 #define gpuGetErrorString        hipGetErrorString
-#define OMC_RT                   "hip"     /* prefix of runtime call names in messages */
+#define OMNICAST_RT                   "hip"     /* prefix of runtime call names in messages */
 #define gpuMemcpyAsync           hipMemcpyAsync
 #define gpuMemcpy2DAsync         hipMemcpy2DAsync
 #define gpuMemsetAsync           hipMemsetAsync
@@ -52,7 +52,7 @@ typedef cudaError_t  gpuError_t;
 #define gpuPeekAtLastError       cudaPeekAtLastError
 #define gpuGetErrorName          cudaGetErrorName
 #define gpuGetErrorString        cudaGetErrorString
-#define OMC_RT                   "cuda"    /* prefix of runtime call names in messages */
+#define OMNICAST_RT                   "cuda"    /* prefix of runtime call names in messages */
 #define gpuMemcpyAsync           cudaMemcpyAsync
 #define gpuMemcpy2DAsync         cudaMemcpy2DAsync
 #define gpuMemsetAsync           cudaMemsetAsync
@@ -75,7 +75,7 @@ typedef cudaError_t  gpuError_t;
 #define gpuOccupancyMaxActiveBlocksPerMultiprocessor cudaOccupancyMaxActiveBlocksPerMultiprocessor
 #endif
 
-namespace omc {
+namespace omnicast {
 namespace gpu {
 
 enum Op {
@@ -90,7 +90,7 @@ enum Mode { MODE_PLAIN = 0, MODE_SCALED = 1, MODE_SR = 2, MODE_SR_SCALED = 3 };
 struct LaunchArgs {
     Op          op;
     Mode        mode;
-    omc_dtype_t st, dt;
+    omnicast_dtype_t st, dt;
     const void *src;
     void       *dst;
     int64_t     lds, ldd;    /* OP_INPLACE: lds is the leading dimension before and after */
@@ -111,7 +111,7 @@ struct LaunchArgs {
     gpuStream_t stream;
     int         num_sms;
     int         device;
-    /* OP_TRANSPOSE with OMC_SCALE_DYNAMIC_POW2: the amax pass is not run yet;
+    /* OP_TRANSPOSE with OMNICAST_SCALE_DYNAMIC_POW2: the amax pass is not run yet;
      * one cooperative kernel computes it and converts (amax_out, scale_max) */
     bool        fused_amax;
 };
@@ -131,26 +131,26 @@ inline size_t workspace_bytes_for(size_t count) {
     return (r + 255) & ~(size_t)255;
 }
 
-using LaunchFn = omc_status_t (*)(const LaunchArgs &);
+using LaunchFn = omnicast_status_t (*)(const LaunchArgs &);
 
-/** Records a failed runtime call for omc_last_error_detail ("<where>: <error
+/** Records a failed runtime call for omnicast_last_error_detail ("<where>: <error
  *  name> (<description>)", where given in printf format) and returns s.
  *  Defined in gpu_api.cu. */
-omc_status_t device_error(omc_status_t s, gpuError_t e, const char *where, ...)
+omnicast_status_t device_error(omnicast_status_t s, gpuError_t e, const char *where, ...)
 #if defined(__GNUC__)
     __attribute__((format(printf, 3, 4)))
 #endif
     ;
 
 /* one per source type, defined in gpu_inst_<type>.cu */
-#define OMC_DECLARE_LAUNCH(name) omc_status_t launch_src_##name(const LaunchArgs &a);
-OMC_DECLARE_LAUNCH(fp64) OMC_DECLARE_LAUNCH(fp32) OMC_DECLARE_LAUNCH(fp16) OMC_DECLARE_LAUNCH(bf16)
-OMC_DECLARE_LAUNCH(e4m3) OMC_DECLARE_LAUNCH(e5m2)
-OMC_DECLARE_LAUNCH(int8) OMC_DECLARE_LAUNCH(int16) OMC_DECLARE_LAUNCH(int32) OMC_DECLARE_LAUNCH(int64)
-OMC_DECLARE_LAUNCH(uint8) OMC_DECLARE_LAUNCH(uint16) OMC_DECLARE_LAUNCH(uint32) OMC_DECLARE_LAUNCH(uint64)
-#undef OMC_DECLARE_LAUNCH
+#define OMNICAST_DECLARE_LAUNCH(name) omnicast_status_t launch_src_##name(const LaunchArgs &a);
+OMNICAST_DECLARE_LAUNCH(fp64) OMNICAST_DECLARE_LAUNCH(fp32) OMNICAST_DECLARE_LAUNCH(fp16) OMNICAST_DECLARE_LAUNCH(bf16)
+OMNICAST_DECLARE_LAUNCH(e4m3) OMNICAST_DECLARE_LAUNCH(e5m2)
+OMNICAST_DECLARE_LAUNCH(int8) OMNICAST_DECLARE_LAUNCH(int16) OMNICAST_DECLARE_LAUNCH(int32) OMNICAST_DECLARE_LAUNCH(int64)
+OMNICAST_DECLARE_LAUNCH(uint8) OMNICAST_DECLARE_LAUNCH(uint16) OMNICAST_DECLARE_LAUNCH(uint32) OMNICAST_DECLARE_LAUNCH(uint64)
+#undef OMNICAST_DECLARE_LAUNCH
 
 } /* namespace gpu */
-} /* namespace omc */
+} /* namespace omnicast */
 
-#endif /* OMC_GPU_RT_HPP */
+#endif /* OMNICAST_GPU_RT_HPP */

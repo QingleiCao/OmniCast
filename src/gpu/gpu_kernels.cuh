@@ -25,13 +25,13 @@
  *             last read first, mostly from L2. Opt-in (OMNICAST_FUSED_DYNAMIC=1,
  *             see coop_launch in gpu_api.cu).
  */
-#ifndef OMC_GPU_KERNELS_CUH
-#define OMC_GPU_KERNELS_CUH
+#ifndef OMNICAST_GPU_KERNELS_CUH
+#define OMNICAST_GPU_KERNELS_CUH
 
 #include "gpu_rt.hpp"
-#include "../core/omc_scalar.hpp"
+#include "../core/omnicast_scalar.hpp"
 
-namespace omc {
+namespace omnicast {
 namespace gpu {
 
 template <class T> struct Zero { __device__ __forceinline__ static T get() { return (T)0; } };
@@ -55,41 +55,41 @@ template <class S, class D> struct Vw {
  * chapter 4 of docs/omnicast-2.1-report.pdf. gfx906 prefers one vector per
  * thread (fewer VGPRs, more waves in flight): 1.1-1.3x over 4 rounds on
  * narrowing and widening conversions. */
-#if defined(OMC_BACKEND_HIP)
-#define OMC_DEF_NARROW 1
-#define OMC_DEF_WIDEN 1
-#define OMC_DEF_SR64 2
+#if defined(OMNICAST_BACKEND_HIP)
+#define OMNICAST_DEF_NARROW 1
+#define OMNICAST_DEF_WIDEN 1
+#define OMNICAST_DEF_SR64 2
 #else
-#define OMC_DEF_NARROW 4
-#define OMC_DEF_WIDEN 4
-#define OMC_DEF_SR64 4
+#define OMNICAST_DEF_NARROW 4
+#define OMNICAST_DEF_WIDEN 4
+#define OMNICAST_DEF_SR64 4
 #endif
-#ifndef OMC_ROUNDS_NARROW
-#define OMC_ROUNDS_NARROW OMC_DEF_NARROW
+#ifndef OMNICAST_ROUNDS_NARROW
+#define OMNICAST_ROUNDS_NARROW OMNICAST_DEF_NARROW
 #endif
-#ifndef OMC_ROUNDS_WIDEN_MAX
-#define OMC_ROUNDS_WIDEN_MAX OMC_DEF_WIDEN
+#ifndef OMNICAST_ROUNDS_WIDEN_MAX
+#define OMNICAST_ROUNDS_WIDEN_MAX OMNICAST_DEF_WIDEN
 #endif
-#ifndef OMC_ROUNDS_SR
-#define OMC_ROUNDS_SR 2
+#ifndef OMNICAST_ROUNDS_SR
+#define OMNICAST_ROUNDS_SR 2
 #endif
-#ifndef OMC_ROUNDS_SR64
-#define OMC_ROUNDS_SR64 OMC_DEF_SR64
+#ifndef OMNICAST_ROUNDS_SR64
+#define OMNICAST_ROUNDS_SR64 OMNICAST_DEF_SR64
 #endif
-#ifndef OMC_ROUNDS_INPLACE
-#define OMC_ROUNDS_INPLACE 4    /* bigger chunks: fewer tickets and flags */
+#ifndef OMNICAST_ROUNDS_INPLACE
+#define OMNICAST_ROUNDS_INPLACE 4    /* bigger chunks: fewer tickets and flags */
 #endif
-template <class S, class D, int MODE, int NARROW = OMC_ROUNDS_NARROW> struct Rounds {
+template <class S, class D, int MODE, int NARROW = OMNICAST_ROUNDS_NARROW> struct Rounds {
     static constexpr int grow = sizeof(D) > sizeof(S) ? (int)(sizeof(D) / sizeof(S)) : 1;
-    static constexpr int widen = (4 * grow < OMC_ROUNDS_WIDEN_MAX) ? 4 * grow : OMC_ROUNDS_WIDEN_MAX;
+    static constexpr int widen = (4 * grow < OMNICAST_ROUNDS_WIDEN_MAX) ? 4 * grow : OMNICAST_ROUNDS_WIDEN_MAX;
     static constexpr int plain = grow > 1 ? (widen > NARROW ? widen : NARROW) : NARROW;
     /* stochastic rounding: 2 rounds (compute bound); from FP64 the 8-byte
      * reads dominate: 4 rounds on NVIDIA (4-5 % faster), 2 on gfx906 */
-    static constexpr int sr = sizeof(S) == 8 ? OMC_ROUNDS_SR64 : OMC_ROUNDS_SR;
+    static constexpr int sr = sizeof(S) == 8 ? OMNICAST_ROUNDS_SR64 : OMNICAST_ROUNDS_SR;
     static constexpr int value = (MODE == 2 || MODE == 3) ? sr : plain;
 };
-/* k_inplace: chunks of OMC_ROUNDS_INPLACE rounds on every backend */
-template <class S, class D, int MODE> using RoundsIP = Rounds<S, D, MODE, OMC_ROUNDS_INPLACE>;
+/* k_inplace: chunks of OMNICAST_ROUNDS_INPLACE rounds on every backend */
+template <class S, class D, int MODE> using RoundsIP = Rounds<S, D, MODE, OMNICAST_ROUNDS_INPLACE>;
 
 /* N consecutive elements as ONE aligned load / store of N * sizeof(T) bytes.
  * The 32-bit words are assembled explicitly: through a union the compiler
@@ -203,7 +203,7 @@ __device__ __forceinline__ void fill_lut(D *lut, const ElemOp<S, D, MODE> &op) {
         __syncthreads();
     }
 }
-#define OMC_LUT_DECL(S, D, MODE) \
+#define OMNICAST_LUT_DECL(S, D, MODE) \
     __shared__ __align__(16) unsigned char lut_raw_[UseLut<S, MODE>::value ? 256 * sizeof(D) : 16]; \
     D *lut_ = reinterpret_cast<D *>(lut_raw_)
 
@@ -222,7 +222,7 @@ k_cvt(const S *src, int64_t lds, D *dst, int64_t ldd, int64_t m, int64_t n, int6
     if ((MODE == MODE_SCALED || MODE == MODE_SR_SCALED) && scale_ptr) op.scale = scale_ptr[scale_index];
     const int64_t tile0 = (int64_t)blockIdx.x * blockDim.x * VW * kRounds;
     if (tile0 >= dr) return;                 /* the whole block */
-    OMC_LUT_DECL(S, D, MODE);
+    OMNICAST_LUT_DECL(S, D, MODE);
     fill_lut<S, D, MODE>(lut_, op);
     const Conv<S, D, MODE> cv{op, lut_};
     for (int64_t j = (int64_t)blockIdx.y * blockDim.y + threadIdx.y; j < dc; j += (int64_t)gridDim.y * blockDim.y) {
@@ -276,14 +276,14 @@ __device__ __forceinline__ void cvtT_tile(const S *src, int64_t lds, D *dst, int
     constexpr int W = TP<D>::W, P = TP<D>::pitch;
     const int t = threadIdx.x;
         {   /* read: thread (ti = t % 64, tj = t / 64), columns tj, tj + 4, ...;
-             * the OMC_T_LOADS loads of a thread are issued before any
+             * the OMNICAST_T_LOADS loads of a thread are issued before any
              * conversion, so that they are in flight together */
-#ifndef OMC_T_LOADS
-#define OMC_T_LOADS 16
+#ifndef OMNICAST_T_LOADS
+#define OMNICAST_T_LOADS 16
 #endif
             const int ti = t & 63, tj = t >> 6;
             const int64_t i = i0 + ti;
-            constexpr int NL = OMC_T_LOADS;
+            constexpr int NL = OMNICAST_T_LOADS;
 #pragma unroll
             for (int jb = 0; jb < 16; jb += NL) {
                 S v[NL];
@@ -333,7 +333,7 @@ k_cvtT(const S *src, int64_t lds, D *dst, int64_t ldd, int64_t m, int64_t n, int
        ElemOp<S, D, MODE> op, const float *scale_ptr, int scale_index, int vec) {
     __shared__ __align__(16) unsigned char tile_raw[64 * TP<D>::pitch];
     if ((MODE == MODE_SCALED || MODE == MODE_SR_SCALED) && scale_ptr) op.scale = scale_ptr[scale_index];
-    OMC_LUT_DECL(S, D, MODE);
+    OMNICAST_LUT_DECL(S, D, MODE);
     fill_lut<S, D, MODE>(lut_, op);
     const Conv<S, D, MODE> cv{op, lut_};
     const int64_t i0 = (int64_t)blockIdx.x * 64;            /* source rows = dst columns */
@@ -366,7 +366,7 @@ k_inplace(char *buf, int64_t count, int64_t m, int64_t ld, int strided, int vec,
     __shared__ uint32_t s_ticket;
     __shared__ int s_last;
     if ((MODE == MODE_SCALED || MODE == MODE_SR_SCALED) && scale_ptr) op.scale = scale_ptr[scale_index];
-    OMC_LUT_DECL(S, D, MODE);
+    OMNICAST_LUT_DECL(S, D, MODE);
     if constexpr (UseLut<S, MODE>::value)    /* the barrier below covers the table */
         for (int q = (int)threadIdx.x; q < 256; q += (int)blockDim.x) lut_[q] = op(from_bits32<S>((uint32_t)q), 0u, 0u);
     const Conv<S, D, MODE> cv{op, lut_};
@@ -531,8 +531,8 @@ k_amax(const S *src, int64_t lds, int64_t m, int64_t n, uint32_t *ws, float *out
 }
 
 /* Grid barrier of k_cvtT_dyn: wait while another block has not arrived */
-__device__ __forceinline__ void omc_sleep() {
-#if defined(OMC_BACKEND_HIP)
+__device__ __forceinline__ void omnicast_sleep() {
+#if defined(OMNICAST_BACKEND_HIP)
     __builtin_amdgcn_s_sleep(1);
 #elif defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 700
     __nanosleep(64);
@@ -593,7 +593,7 @@ k_cvtT_dyn(const S *src, int64_t lds, D *dst, int64_t ldd, int64_t m, int64_t n,
         part[blockIdx.x] = __float_as_uint(red[0]);
         __threadfence();
         atomicAdd(&ws[3], 1u);
-        while (*(volatile uint32_t *)&ws[3] < gridDim.x) omc_sleep();
+        while (*(volatile uint32_t *)&ws[3] < gridDim.x) omnicast_sleep();
         __threadfence();
     }
     __syncthreads();
@@ -613,7 +613,7 @@ k_cvtT_dyn(const S *src, int64_t lds, D *dst, int64_t ldd, int64_t m, int64_t n,
         if (atomicAdd(&ws[2], 1u) == gridDim.x - 1u) { ws[3] = 0u; ws[2] = 0u; __threadfence(); }
     }
     op.scale = s;
-    OMC_LUT_DECL(S, D, MODE);
+    OMNICAST_LUT_DECL(S, D, MODE);
     fill_lut<S, D, MODE>(lut_, op);
     const Conv<S, D, MODE> cv{op, lut_};
     const int64_t last = blockIdx.x + ((ntiles - 1 - blockIdx.x) / gridDim.x) * gridDim.x;
@@ -625,24 +625,24 @@ k_cvtT_dyn(const S *src, int64_t lds, D *dst, int64_t ldd, int64_t m, int64_t n,
 /* Host-side launch                                                          */
 /* ------------------------------------------------------------------------ */
 
-/** After a launch: OMC_ERROR_DEVICE, with the kernel and the error in
- *  omc_last_error_detail, when the runtime has an error. The public entry
+/** After a launch: OMNICAST_ERROR_DEVICE, with the kernel and the error in
+ *  omnicast_last_error_detail, when the runtime has an error. The public entry
  *  points have checked that none was pending before the call
  *  (check_pending, gpu_api.cu), so it is an error of this call. Reading it
  *  clears it. */
-inline omc_status_t check_launch(const char *kernel) {
+inline omnicast_status_t check_launch(const char *kernel) {
     const gpuError_t e = gpuGetLastError();
     /* A launch does not fail with "not ready": that is an earlier query's
      * status (see check_pending) */
     return (e == gpuSuccess || e == gpuErrorNotReady)
-           ? OMC_SUCCESS : device_error(OMC_ERROR_DEVICE, e, "launch of %s", kernel);
+           ? OMNICAST_SUCCESS : device_error(OMNICAST_ERROR_DEVICE, e, "launch of %s", kernel);
 }
 
 inline bool aligned16(const void *p) { return ((uintptr_t)p & 15u) == 0; }
 
 /** k_amax over a's source, writing {amax} or {amax, s, 1/s} to out */
 template <class S>
-omc_status_t launch_amax(const LaunchArgs &a, float *out, int write_scale) {
+omnicast_status_t launch_amax(const LaunchArgs &a, float *out, int write_scale) {
     constexpr int AV = 16 / (int)sizeof(S);
     int64_t gx = (a.m + kThreads * AV - 1) / (kThreads * AV);
     if (gx > 64) gx = 64;
@@ -650,7 +650,7 @@ omc_status_t launch_amax(const LaunchArgs &a, float *out, int write_scale) {
     int64_t gy = kMaxAmaxBlocks / gx;
     if (gy > a.n) gy = a.n;
     if (gy < 1) gy = 1;
-    if ((size_t)(kMaxAmaxBlocks + 4) * 4 > a.ws_bytes) return OMC_ERROR_INVALID_VALUE;
+    if ((size_t)(kMaxAmaxBlocks + 4) * 4 > a.ws_bytes) return OMNICAST_ERROR_INVALID_VALUE;
     const int vec = aligned16(a.src) && (a.n <= 1 || ((a.lds * (int64_t)sizeof(S)) % 16) == 0);
     k_amax<S><<<dim3((unsigned)gx, (unsigned)gy), kThreads, 0, a.stream>>>(
         static_cast<const S *>(a.src), a.lds, a.m, a.n, static_cast<uint32_t *>(a.ws), out, write_scale,
@@ -661,9 +661,9 @@ omc_status_t launch_amax(const LaunchArgs &a, float *out, int write_scale) {
 /** k_cvtT_dyn as a cooperative kernel; an error (nothing launched) when the
  *  device cannot run it */
 template <class S, class D, int MODE>
-omc_status_t launch_cvtT_dyn(const LaunchArgs &a, const ElemOp<S, D, MODE> &op, int vec) {
+omnicast_status_t launch_cvtT_dyn(const LaunchArgs &a, const ElemOp<S, D, MODE> &op, int vec) {
     static int per_sm[64];   /* resident blocks per SM, by device (0: not known yet) */
-    if (a.device < 0 || a.device >= 64) return OMC_ERROR_NOT_SUPPORTED;
+    if (a.device < 0 || a.device >= 64) return OMNICAST_ERROR_NOT_SUPPORTED;
     if (per_sm[a.device] == 0) {
         int v = 0;
         if (gpuOccupancyMaxActiveBlocksPerMultiprocessor(&v, k_cvtT_dyn<S, D, MODE>, kThreads, 0) != gpuSuccess) {
@@ -672,12 +672,12 @@ omc_status_t launch_cvtT_dyn(const LaunchArgs &a, const ElemOp<S, D, MODE> &op, 
         }
         per_sm[a.device] = v > 0 ? v : -1;
     }
-    if (per_sm[a.device] < 0) return OMC_ERROR_NOT_SUPPORTED;
+    if (per_sm[a.device] < 0) return OMNICAST_ERROR_NOT_SUPPORTED;
     int64_t ntx = (a.dc + 63) / 64, ntiles = ntx * ((a.dr + 63) / 64);
     int64_t grid = (int64_t)per_sm[a.device] * a.num_sms;
     if (grid > kMaxAmaxBlocks) grid = kMaxAmaxBlocks;
     if (grid > ntiles) grid = ntiles;
-    if (grid < 1 || (size_t)(4 + kMaxAmaxBlocks) * 4 > a.ws_bytes) return OMC_ERROR_NOT_SUPPORTED;
+    if (grid < 1 || (size_t)(4 + kMaxAmaxBlocks) * 4 > a.ws_bytes) return OMNICAST_ERROR_NOT_SUPPORTED;
     const S *src = static_cast<const S *>(a.src);
     D *dst = static_cast<D *>(a.dst);
     int64_t lds = a.lds, ldd = a.ldd, m = a.m, n = a.n, dr = a.dr, dc = a.dc;
@@ -693,13 +693,13 @@ omc_status_t launch_cvtT_dyn(const LaunchArgs &a, const ElemOp<S, D, MODE> &op, 
     if (gpuLaunchCooperativeKernel((const void *)k_cvtT_dyn<S, D, MODE>, dim3((unsigned)grid), dim3(kThreads),
                                    args, 0, a.stream) != gpuSuccess) {
         gpuGetLastError();
-        return OMC_ERROR_NOT_SUPPORTED;
+        return OMNICAST_ERROR_NOT_SUPPORTED;
     }
-    return OMC_SUCCESS;
+    return OMNICAST_SUCCESS;
 }
 
 template <class S, class D, int MODE>
-omc_status_t launch_mode(const LaunchArgs &a) {
+omnicast_status_t launch_mode(const LaunchArgs &a) {
     ElemOp<S, D, MODE> op;
     op.o = ElemOpts{a.sat, a.rne};
     op.scale = a.scale;
@@ -719,7 +719,7 @@ omc_status_t launch_mode(const LaunchArgs &a) {
         const int64_t gx = (groups + tx - 1) / tx;
         int64_t gy = (a.dc + ty - 1) / ty;
         if (gy > 65535) gy = 65535;
-        if (gx > 0x7fffffff) return OMC_ERROR_NOT_SUPPORTED;
+        if (gx > 0x7fffffff) return OMNICAST_ERROR_NOT_SUPPORTED;
         k_cvt<S, D, MODE><<<dim3((unsigned)gx, (unsigned)gy), dim3(tx, ty), 0, a.stream>>>(
             src, a.lds, dst, a.ldd, a.m, a.n, a.dr, a.dc, op, a.scale_ptr, a.scale_index, vec);
         return check_launch("k_cvt");
@@ -728,14 +728,14 @@ omc_status_t launch_mode(const LaunchArgs &a) {
         const int64_t gx = (a.dc + 63) / 64;
         int64_t gy = (a.dr + 63) / 64;
         if (gy > 65535) gy = 65535;
-        if (gx > 0x7fffffff) return OMC_ERROR_NOT_SUPPORTED;
+        if (gx > 0x7fffffff) return OMNICAST_ERROR_NOT_SUPPORTED;
         const int vec = (((uintptr_t)dst & 3u) == 0) && (((a.ldd * (int64_t)sizeof(D)) & 3) == 0);
         if constexpr (Traits<S>::is_float && (MODE == MODE_SCALED || MODE == MODE_SR_SCALED)) {
             if (a.fused_amax) {
-                if (launch_cvtT_dyn<S, D, MODE>(a, op, vec) == OMC_SUCCESS) return OMC_SUCCESS;
+                if (launch_cvtT_dyn<S, D, MODE>(a, op, vec) == OMNICAST_SUCCESS) return OMNICAST_SUCCESS;
                 /* no cooperative launch: amax pass first */
-                const omc_status_t r = launch_amax<S>(a, a.amax_out, 1);
-                if (r != OMC_SUCCESS) return r;
+                const omnicast_status_t r = launch_amax<S>(a, a.amax_out, 1);
+                if (r != OMNICAST_SUCCESS) return r;
                 k_cvtT<S, D, MODE><<<dim3((unsigned)gx, (unsigned)gy), kThreads, 0, a.stream>>>(
                     src, a.lds, dst, a.ldd, a.m, a.n, a.dr, a.dc, op, a.amax_out, 1, vec);
                 return check_launch("k_cvtT");
@@ -747,7 +747,7 @@ omc_status_t launch_mode(const LaunchArgs &a) {
     }
     case OP_INPLACE: {
         if constexpr (sizeof(S) == sizeof(D)) {
-            return OMC_ERROR_NOT_SUPPORTED;    /* the API layer uses k_cvt in place */
+            return OMNICAST_ERROR_NOT_SUPPORTED;    /* the API layer uses k_cvt in place */
         } else {
             const int64_t ld = a.lds;
             const int64_t count = (a.n - 1) * ld + a.m;          /* linear range covering the matrix */
@@ -755,7 +755,7 @@ omc_status_t launch_mode(const LaunchArgs &a) {
             const int64_t C = (int64_t)kThreads * VW * RoundsIP<S, D, MODE>::value;
             const int64_t nchunks = (count + C - 1) / C;
             const int vec = aligned16(a.dst);             /* else element by element */
-            if (nchunks > 0x7fffffff || (size_t)(nchunks + kFlagsOffset) * 4 > a.ws_bytes) return OMC_ERROR_INVALID_VALUE;
+            if (nchunks > 0x7fffffff || (size_t)(nchunks + kFlagsOffset) * 4 > a.ws_bytes) return OMNICAST_ERROR_INVALID_VALUE;
             k_inplace<S, D, MODE><<<(unsigned)nchunks, kThreads, 0, a.stream>>>(
                 static_cast<char *>(a.dst), count, a.m, a.n > 1 ? ld : a.m, strided, vec, op,
                 a.scale_ptr, a.scale_index, static_cast<uint32_t *>(a.ws), (uint32_t)nchunks);
@@ -763,12 +763,12 @@ omc_status_t launch_mode(const LaunchArgs &a) {
         }
     }
     default:
-        return OMC_ERROR_NOT_SUPPORTED;
+        return OMNICAST_ERROR_NOT_SUPPORTED;
     }
 }
 
 template <class S, class D>
-omc_status_t launch_pair(const LaunchArgs &a) {
+omnicast_status_t launch_pair(const LaunchArgs &a) {
     switch (a.mode) {
     case MODE_PLAIN:
         return launch_mode<S, D, MODE_PLAIN>(a);
@@ -776,43 +776,43 @@ omc_status_t launch_pair(const LaunchArgs &a) {
         return launch_mode<S, D, MODE_SCALED>(a);
     case MODE_SR:
         if constexpr (sr_ok<D, S>::value) return launch_mode<S, D, MODE_SR>(a);
-        else return OMC_ERROR_NOT_SUPPORTED;
+        else return OMNICAST_ERROR_NOT_SUPPORTED;
     case MODE_SR_SCALED:
         if constexpr (sr_ok<D, S>::value) return launch_mode<S, D, MODE_SR_SCALED>(a);
-        else return OMC_ERROR_NOT_SUPPORTED;
+        else return OMNICAST_ERROR_NOT_SUPPORTED;
     }
-    return OMC_ERROR_NOT_SUPPORTED;
+    return OMNICAST_ERROR_NOT_SUPPORTED;
 }
 
 template <class S>
-omc_status_t launch_for_src(const LaunchArgs &a) {
+omnicast_status_t launch_for_src(const LaunchArgs &a) {
     if (a.op == OP_AMAX) {
         if constexpr (Traits<S>::is_float) {
             return launch_amax<S>(a, a.amax_out, a.amax_scale);
         } else {
-            return OMC_ERROR_NOT_SUPPORTED;
+            return OMNICAST_ERROR_NOT_SUPPORTED;
         }
     }
     switch (a.dt) {
-    case OMC_FP64:     return launch_pair<S, double>(a);
-    case OMC_FP32:     return launch_pair<S, float>(a);
-    case OMC_FP16:     return launch_pair<S, f16>(a);
-    case OMC_BF16:     return launch_pair<S, bf16>(a);
-    case OMC_FP8_E4M3: return launch_pair<S, e4m3>(a);
-    case OMC_FP8_E5M2: return launch_pair<S, e5m2>(a);
-    case OMC_INT8:     return launch_pair<S, int8_t>(a);
-    case OMC_INT16:    return launch_pair<S, int16_t>(a);
-    case OMC_INT32:    return launch_pair<S, int32_t>(a);
-    case OMC_INT64:    return launch_pair<S, int64_t>(a);
-    case OMC_UINT8:    return launch_pair<S, uint8_t>(a);
-    case OMC_UINT16:   return launch_pair<S, uint16_t>(a);
-    case OMC_UINT32:   return launch_pair<S, uint32_t>(a);
-    case OMC_UINT64:   return launch_pair<S, uint64_t>(a);
-    default:           return OMC_ERROR_INVALID_VALUE;
+    case OMNICAST_FP64:     return launch_pair<S, double>(a);
+    case OMNICAST_FP32:     return launch_pair<S, float>(a);
+    case OMNICAST_FP16:     return launch_pair<S, f16>(a);
+    case OMNICAST_BF16:     return launch_pair<S, bf16>(a);
+    case OMNICAST_FP8_E4M3: return launch_pair<S, e4m3>(a);
+    case OMNICAST_FP8_E5M2: return launch_pair<S, e5m2>(a);
+    case OMNICAST_INT8:     return launch_pair<S, int8_t>(a);
+    case OMNICAST_INT16:    return launch_pair<S, int16_t>(a);
+    case OMNICAST_INT32:    return launch_pair<S, int32_t>(a);
+    case OMNICAST_INT64:    return launch_pair<S, int64_t>(a);
+    case OMNICAST_UINT8:    return launch_pair<S, uint8_t>(a);
+    case OMNICAST_UINT16:   return launch_pair<S, uint16_t>(a);
+    case OMNICAST_UINT32:   return launch_pair<S, uint32_t>(a);
+    case OMNICAST_UINT64:   return launch_pair<S, uint64_t>(a);
+    default:           return OMNICAST_ERROR_INVALID_VALUE;
     }
 }
 
 } /* namespace gpu */
-} /* namespace omc */
+} /* namespace omnicast */
 
-#endif /* OMC_GPU_KERNELS_CUH */
+#endif /* OMNICAST_GPU_KERNELS_CUH */

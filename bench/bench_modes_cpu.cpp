@@ -41,34 +41,34 @@ int main(int argc, char **argv) {
     std::vector<size_t> ns;
     bool sr = false;
     for (int a = 1; a < argc; a++) {
-        if (!strcmp(argv[a], "--isa") && a + 1 < argc) { if (omc_cpu_set_isa(argv[++a])) { fprintf(stderr, "ISA not available\n"); return 2; } }
+        if (!strcmp(argv[a], "--isa") && a + 1 < argc) { if (omnicast_cpu_set_isa(argv[++a])) { fprintf(stderr, "ISA not available\n"); return 2; } }
         else if (!strcmp(argv[a], "--sr")) sr = true;
         else ns.push_back((size_t)atoll(argv[a]));
     }
     if (ns.empty()) ns = {262144, 33554432};
-    printf("# OmniCast %s host, %s%s, one thread\n", omc_version_string(), omc_cpu_isa(), sr ? ", stochastic rounding" : "");
+    printf("# OmniCast %s host, %s%s, one thread\n", omnicast_version_string(), omnicast_cpu_isa(), sr ? ", stochastic rounding" : "");
     printf("%-6s %-6s %9s %9s %9s %9s %7s %7s\n", "src", "dst", "n", "copy(us)", "out(us)", "in(us)", "out%", "in%");
-    omc_options_t o = {};
-    o.flags = OMC_FLAG_SATURATE;
-    if (sr) { o.rounding = OMC_ROUND_STOCHASTIC; o.seed = 7; }
+    omnicast_options_t o = {};
+    o.flags = OMNICAST_FLAG_SATURATE;
+    if (sr) { o.rounding = OMNICAST_ROUND_STOCHASTIC; o.seed = 7; }
     for (size_t n : ns) {
         std::vector<unsigned char> A(n * 8 + 128, 0), B(n * 8 + 128, 0);
         unsigned char *a = A.data() + ((64 - ((uintptr_t)A.data() & 63)) & 63);
         unsigned char *b = B.data() + ((64 - ((uintptr_t)B.data() & 63)) & 63);
         for (size_t k = 0; k < n * 8; k++) a[k] = (unsigned char)(k * 2654435761u >> 13);
         std::vector<double> copy_t(81, 0.0);
-        for (int st = 0; st < OMC_NUM_DTYPES; st++)
-            for (int dt = 0; dt < OMC_NUM_DTYPES; dt++) {
-                const omc_dtype_t S = (omc_dtype_t)st, D = (omc_dtype_t)dt;
+        for (int st = 0; st < OMNICAST_NUM_DTYPES; st++)
+            for (int dt = 0; dt < OMNICAST_NUM_DTYPES; dt++) {
+                const omnicast_dtype_t S = (omnicast_dtype_t)st, D = (omnicast_dtype_t)dt;
                 unsigned char one[16];
-                if (omc_convert(S, a, D, one, 1, &o) != OMC_SUCCESS) continue;
-                const size_t si = omc_dtype_size(S), so = omc_dtype_size(D);
+                if (omnicast_convert(S, a, D, one, 1, &o) != OMNICAST_SUCCESS) continue;
+                const size_t si = omnicast_dtype_size(S), so = omnicast_dtype_size(D);
                 const size_t bytes = n * (si + so);
                 double &tc = copy_t[si * 9 + so];
                 if (tc == 0.0) tc = time_us([&] { memcpy(b, a, bytes / 2); });
-                const double to = time_us([&] { omc_convert(S, a, D, b, n, &o); });
-                const double ti = time_us([&] { omc_convert_inplace(S, D, a, n, &o); });
-                printf("%-6s %-6s %9zu %9.1f %9.1f %9.1f %6.0f%% %6.0f%%\n", omc_dtype_name(S), omc_dtype_name(D), n, tc, to, ti,
+                const double to = time_us([&] { omnicast_convert(S, a, D, b, n, &o); });
+                const double ti = time_us([&] { omnicast_convert_inplace(S, D, a, n, &o); });
+                printf("%-6s %-6s %9zu %9.1f %9.1f %9.1f %6.0f%% %6.0f%%\n", omnicast_dtype_name(S), omnicast_dtype_name(D), n, tc, to, ti,
                        100.0 * tc / to, 100.0 * tc / ti);
                 fflush(stdout);
             }
